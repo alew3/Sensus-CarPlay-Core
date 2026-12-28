@@ -387,6 +387,12 @@ int look(void)                                         /* 0: DiPO.exe is not the
   if (route <= 2 && (int)route != carplay_route) LOG("[car] a route is guided by %s", !route ? "nobody" : route == 1 ? "the iPhone" : "the car's own navigation, which ends one of the iPhone's");
   if (route <= 2) carplay_route = (int)route;
   if (guarded && !is.stream && (player_gets == ALL || !*guarded)) player_gets = FIRST;
+  if (told[0] != is.session && is.session > 1) {       /* beside what it then sends, this says whether an iPhone, or an adapter in its place, keeps to it */
+    u32 next[2] = { 0 }, now_is[2] = { 0 };
+    if (is.told) peek(is.told + 0x18, next, sizeof next);
+    if (is.settings) peek(is.settings, now_is, sizeof now_is);
+    LOG("[car] an iPhone connects: it is told %ux%u, the settings say %ux%u", next[0], next[1], now_is[0], now_is[1]);
+  }
   if (told[0] != is.session || told[1] != is.status || told[2] != is.owner || told[3] != is.stream)
     LOG("[car] iPhone %u, on the screen %u, owner %u, stream %u", told[0] = is.session, told[1] = is.status, told[2] = is.owner, told[3] = is.stream);
   await_word();
