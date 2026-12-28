@@ -442,6 +442,22 @@ static DWORD show_thread(void *unused)
   return 0;
 }
 
+/* An app that was ended by force with the map on show leaves the layer led aside: the driver has its last picture until a map comes once more. So
+ * the next start gives it back at once. 0: to be tried again, as the car hides the layer just now, or show_thread() is at work, which does the same
+ * by itself, and what is led aside then is our own. Both are called on one thread, display_show(1) and this. 1: done, or it cannot be done here */
+int display_left(void)
+{
+  static plane p[MOST_PLANES];
+  static int can;
+  if (display_state > 0) return 0;
+  if (!can) can = dll_load("libomxr_core.dll") ? 1 : -1;      /* see display_show. Once only, as each time is a line in the log */
+  if (can < 0) return 1;
+  int seen = 0, n = planes(p, 0);
+  if (!du) return 1;                                   /* the chip cannot be read */
+  for (int i = 0; i < n; i++) if (!p[i].middle) { seen = 1; if (p[i].kind == ARGB8888 && !GROUP[p[i].out] && !p[i].also) led_before(&p[i], (p[i].bytes + 4095) & ~4095u); }
+  return seen;
+}
+
 void display_show(int what)                            /* 0: off, 1: the iPhone's map */
 {
   if (!what) { wanted = 0; return; }
