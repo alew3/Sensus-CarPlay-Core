@@ -63,6 +63,7 @@ int piece_make(piece *p, u32 stride, u32 rows);        /* stride: a multiple of 
 void piece_end(piece *p);
 void display_crashed(void);                            /* the car's own picture back, before anything else */
 void display_show(int what);
+int display_left(void);                                /* gives back what an app that was ended by force has left */
 
 /* ---- convert.c ---- */
 void row_colours(u32 *to, const u8 *y, const u8 *uv, int n);
