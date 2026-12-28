@@ -50,6 +50,10 @@ gone: not before one second, and after five in any case.
 Before the call, `take()` notes the screen as the phone's already. Then `DiPO.exe` asks the iPhone, but does not ask the menu to switch to
 the car's own CarPlay page, which would end the app.
 
+To give the screen back, the core has "CarPlay" noted for a moment and then says "other". `DiPO.exe` passes over a word that it has noted already. So a
+"CarPlay" that the menu says in that moment is lost, and the car's own CarPlay page stays black. As one tap can close the app's page and open that one,
+the menu has a second for its word before the screen is given back (`word_may_come()`).
+
 When the menu says something else (camera, call, message), the screen is the car's. The core waits, and asks again afterwards.
 
 Who has the screen is one state, `phase` in `core/carplay.c`: `IDLE` → `CONNECTING` → `WAITING` → `OURS` → `LENT` → `WAITING`. `LENT` is the camera, a call or a
