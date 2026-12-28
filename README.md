@@ -82,7 +82,7 @@ Read `carplay_link`, `carplay_size` and `carplay_live` to tell the user how thin
   part of the full view, and an iPhone that was connected before your app was opened stays at 748 × 480 until it is connected again. On an IHU 3.0
   the core can do that without the cable, in about 10 seconds: `carplay_rejoin(1)`. [How](docs/how-it-works.md#connecting-once-more-without-unplugging).
 * **Nothing is changed for good.** Everything is in memory, and a restart of the head unit brings back the car's own size. If the head unit
-  goes down within a minute of a start, the next start leaves the size alone.
+  goes down within a minute of a start, the next start leaves the size alone until the iPhone has been unplugged.
 * **You are responsible** for what your app shows to somebody who is driving, and for the law where it is used.
 
 ### IHU 3.0
