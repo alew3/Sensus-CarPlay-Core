@@ -23,6 +23,7 @@ HANDLE dipo_process(void);
 extern u32 dipo_ui;                                    /* see places.ui */
 int has_mark(const wchar_t *name);                     /* a file of that name in data */
 void keep_mark(const wchar_t *name, int on);
+u32 noted(const wchar_t *name, u32 v);                 /* a number in data. v: it is written; 0: gives what is there, or 0 */
 void map_mark(int rate);                               /* remembers it for the next start; 0: off */
 void map_asking(int on);                               /* the same while an iPhone is asked for a whole picture of the map */
 u32 carplay_keys(void);                                /* whole pictures of the middle screen so far */
