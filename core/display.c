@@ -449,5 +449,6 @@ void display_show(int what)                            /* 0: off, 1: the iPhone'
   if (!dll_load("libomxr_core.dll")) { display_state = DISPLAY_NONE; return; }      /* an IHU 3.0: another chip, whose addresses are not these. Nothing of it is touched */
   wanted = what;
   display_state = what;
-  if (!thread_start("driver display", show_thread, (void *)what, 0, 252)) display_state = DISPLAY_NONE;
+  HANDLE t = thread_start("driver display", show_thread, (void *)what, 0, 252);
+  if (t) CloseHandle(t); else display_state = DISPLAY_NONE;      /* it goes on without its handle. One is started each time that the map comes */
 }
