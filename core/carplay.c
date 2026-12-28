@@ -756,12 +756,21 @@ static void place_under(void)
 }
 
 /* ---- the thread that does all this ---- */
+/* 1: this page is gone, and "CarPlay" was the menu's last word before the phone was asked and is it still. So the car's own CarPlay page may be what
+ * comes now, and DiPO.exe would pass over the menu's "CarPlay" for it: if the car took the screen here, that page would stay black. Only with a picture
+ * that it can show */
+static int for_its_page(void)
+{
+  int small = stream_is.height > 0 && stream_is.width <= (int)unit_size[0] && stream_is.height <= (int)unit_size[1];
+  return phase == OURS && said == SAID_CARPLAY && small && (!full || ending) && word(build->status) == SAID_CARPLAY;
+}
 static __attribute__((noinline)) void end_live(int how)
 {
   LOG("[car] end (%d): %u pictures, %u key pictures, %u kB, the largest %u bytes, emptied %u times; decoded %u, drawn %u", how, count.pictures, count.keys, count.bytes >> 10, count.most, count.freed, video_pictures, its_way->shown());
   if (gate.hidden) LOG("[ring] the unit's player: %u pictures kept from it, %u times it was faster", gate.hidden, gate.slipped);
   gate.hidden = gate.slipped = 0;
-  lent_end(); give_back();
+  lent_end();
+  if (for_its_page()) LOG("[car] the menu says \"CarPlay\" as before: the phone keeps the screen, for the car's own page"); else give_back();
   if (area_was[2]) place_touches(area_was);
   if (its_way->under) { carplay_w = 0; place_under(); }  /* before the filters go: an opening one would still put the picture up */
   its_way->stop();
