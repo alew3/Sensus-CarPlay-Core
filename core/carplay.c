@@ -626,7 +626,7 @@ static int open_ring(void)
   if (!ring) {
     volatile ring_map *r = shared(L"DIPOQUEUEMEM");
     if (!r) return 0;
-    if (r->magic != 0x11435612) { LOGE("[ring] another form: %x", r->magic); return 0; }
+    if (r->magic != 0x11435612) { LOGE("[ring] another form: %x", r->magic); UnmapViewOfFile((const void *)r); return 0; }
     ring_lock = CreateMutexW(0, 0, L"DIPOQUEUELOCK"); ring_event = CreateEventW(0, 0, 0, L"DIPOQUEUEEVENT");
     if (!(picture = ihu_alloc(RING)) || !ring_lock || !ring_event) return 0;
     ring = r;
@@ -877,8 +877,8 @@ IN_RUN int run(const picture_way *way, u32 looked)
       if (again) once_more = again->due() == DUE_NOW;             /* the connected iPhone has the small size, and can connect once more */
     }
     map_beat(now, (int)is.session);
-    static int opened;
-    if (!opened && carplay_link == LINK_PHONE) { opened = 1; open_ring(); }
+    static u32 opened, opened_at;                      /* It may be made only after the iPhone has come. Tried a few times only: shared() makes a small one for a moment if there is none */
+    if (!ring && carplay_link == LINK_PHONE && opened < 5 && now - opened_at >= 1000) { opened++; opened_at = now; open_ring(); }
     if (phase < WAITING) {
       static u32 connecting;                           /* since when an iPhone that is still connecting has been waited for */
       if (!go) { if (phase) turn_to(IDLE); connecting = 0; if (carplay_live > 0) carplay_live = LIVE_NO; continue; }      /* it may be another one that is there when the app is on the screen again */
