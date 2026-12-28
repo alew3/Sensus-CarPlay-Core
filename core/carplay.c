@@ -830,6 +830,22 @@ static int find(u32 now)
   return carplay_link > 0;
 }
 
+/* 1: this page has just gone, and the menu has said nothing yet. If the car's own CarPlay page is what comes instead, that is on the same tap, so the
+ * menu's word for it comes just before or just after. car_takes() has "CarPlay" noted for a moment, and DiPO.exe passes over a word that is noted
+ * already: said right then, it would be lost, and that page would stay black. So the menu has a second before the screen is given back.
+ * Not on a 3.0: our picture has ended the unit's own player there, and DiPO.exe loads that only before a stream's first picture (see graph30.c). If the
+ * phone kept the screen for that second, its stream would go on without that player, and the page would stay black for any "CarPlay" said in it. NOT
+ * seen in a car, only in the emulator with a stand-in that was changed to do that: the one in the tests lets the player live on */
+static __attribute__((noinline)) int word_may_come(u32 now)
+{
+  enum { WORD_MS = 1000 };
+  static u32 since, asked;
+  if (phase != OURS || full == PLACE_FULL || carplay_link != LINK_PHONE || is.status != said) return 0;
+  if (now - asked > 500) since = now;                  /* the first time since the page was there */
+  asked = now;
+  return now - since < WORD_MS;
+}
+
 static void settle(u32 now) { if (ending || (int)(now - trying) > SETTLE_MS) { trying = 0; no_mark(L"full-try"); } }
 
 /* All that is done while DiPO.exe is there, every 4 ms. 1: the app ends; 0: DiPO.exe has ended.
@@ -899,7 +915,7 @@ IN_RUN int run(const picture_way *way, u32 looked)
     int waits = way->under && !go && carplay_lent && carplay_link == LINK_PHONE;
     if (waits && carplay_live > 0) { LOG("[car] not in full view any more: the end of the loan is waited for"); carplay_live = LIVE_NO; }
     if (way->under && go && carplay_live == LIVE_NO) carplay_live = LIVE_ASKED;
-    if (!waits && (!go || carplay_link != LINK_PHONE)) { LOG("[car] %s", !wanted ? "stopped" : !full ? "not on the screen any more" : "the iPhone is gone"); end_live(LIVE_NO); continue; }
+    if (!waits && (!go || carplay_link != LINK_PHONE)) { if (!way->under && word_may_come(now)) continue; LOG("[car] %s", !wanted ? "stopped" : !full ? "not on the screen any more" : "the iPhone is gone"); end_live(LIVE_NO); continue; }
     if (once_more) { LOG("[car] the iPhone's picture is small, and it may connect once more now"); end_live(LIVE_ASKED); continue; }      /* it had to wait: a call, the camera */
 
     if (phase == OURS && is.status != said) {          /* the menu shows something else: a call, the camera, a message. It has taken the screen back itself */
