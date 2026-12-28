@@ -16,6 +16,7 @@ extern void *(*copy_fast)(void *, const void *, size_t);    /* the unit's own me
 void touch_stack(int pages);                           /* before a function with large frames runs on a thread */
 
 /* ---- carplay.c ---- */
+void carplay_crashed(void);                            /* the car's own size back, at once */
 void carplay_on(int place);                            /* PLACE_... Only in full view are touches passed on */
 int dipo_peek(u32 at, void *to, u32 n), dipo_poke(u32 at, const void *from, u32 n);      /* DiPO.exe's memory; its thread only */
 HANDLE dipo_process(void);
