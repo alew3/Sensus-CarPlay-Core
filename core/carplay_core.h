@@ -15,8 +15,9 @@
  *   carplay_press();                     from your MouseArea's onPressed
  *   carplay_end();                       when your app ends: the unit gets its own size back
  *
- * Everything is C and may be called from the window's thread; none of it waits, except carplay_end (2 seconds at most; on a 3.0 it can take longer, as
- * the unit's display has to be put back, and up to two minutes if the app is closed just when the iPhone is to connect once more) and log_sync. */
+ * Everything is C and may be called from the window's thread; none of it waits, except carplay_end (a moment, or 2 seconds if DiPO.exe does not answer;
+ * on a 3.0 it can take longer, as the unit's display has to be put back, and up to two minutes if the app is closed just when the iPhone is to connect
+ * once more) and log_sync. */
 #pragma once
 #include <ihu/ihu.h>
 #ifdef __cplusplus

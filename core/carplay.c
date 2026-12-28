@@ -31,8 +31,11 @@ static const places BUILDS[] = {
 };
 const places *build = BUILDS;                          /* the right one from known() on */
 static unsigned drawn(void) { return screen_drawn; }
+/* The app's end waits for up to six seconds, for the call that say() may be in the middle of: that takes itself back after two. If the app is gone before
+ * that, DiPO.exe still comes to it, and then waits for our second signal for ever: there is no CarPlay any more until the unit is restarted. */
+enum { END_ROUNDS = 300 };
 /* video.c and screen.c: an IHU 3.2. It stands here for the compiler to see what is in it, see run() */
-static const picture_way video_way = { 0, 15, 3000, 0, 100, video_start, video_push, video_room, video_stop, video_closed, drawn, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+static const picture_way video_way = { 0, 15, 3000, 0, END_ROUNDS, video_start, video_push, video_room, video_stop, video_closed, drawn, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
 static const picture_way *its_way = &video_way;        /* the one of the unit that runs */
 static const u32 unit_size[6] = { 748, 480, 134, 86, 8, 60 };
 static u32 our_size[6] = { FULL_W, FULL_H, 134, 153, 8, 60 };      /* 748 pixels are 134 mm. The last one becomes places.fps */
