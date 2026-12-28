@@ -361,6 +361,7 @@ static void who_has(void)                              /* what the menu said las
  * CarPlay page cannot show, until the unit restarts. So look() notes where our size is; 0: not there. The other threads go on for a moment: until it is
  * sure that somebody has dealt with the error after all, look() leaves the size alone. */
 static volatile u32 undo_settings, undo_told, crashed;
+static int theirs;                                     /* the car's own page was the last one to show CarPlay, see whose_page(). 2: and our size is to come again after it */
 enum { DYING_MS = 2000 };
 void carplay_crashed(void)                             /* from the handler in log.c: nothing is waited for, and only a write that fails is a line in the log */
 {
@@ -397,7 +398,7 @@ int look(void)                                         /* 0: DiPO.exe is not the
     LOG("[car] iPhone %u, on the screen %u, owner %u, stream %u", told[0] = is.session, told[1] = is.status, told[2] = is.owner, told[3] = is.stream);
   await_word();
   int phone = is.session == 3 || is.session == 4;
-  if (crashed && !ending && (int)(GetTickCount() - crashed) > DYING_MS) { crashed = 0; new_size = 1; LOG("[car] the program goes on after all: the full size again"); }
+  if (crashed && !ending && (int)(GetTickCount() - crashed) > DYING_MS) { crashed = 0; new_size = !theirs; LOG("[car] the program goes on after all%s", theirs ? "" : ": the full size again"); }
   int size = refused ? 0 : crashed ? carplay_size : sizes();
   undo_settings = size == 2 || size == 3 ? is.settings : 0; undo_told = size == 1 || size == 2 ? is.told : 0;
   if (size < 0) refused = 1;
@@ -776,6 +777,7 @@ static void map_remembered(void)
 
 static void first_size(void)
 {
+  if (there(L"theirs")) { LOG("[car] the car's own CarPlay was used last: the full size waits until this app is in full view"); theirs = 2; return; }
   if (there(L"full-try")) { LOG("[car] the last start ended within a minute, so the size is left alone this time"); no_mark(L"full-try"); left_alone = 1; return; }
   if (!leave_mark(L"full-try")) return;
   trying = GetTickCount() | 1;                         /* perhaps one ahead of the clock */
@@ -788,14 +790,14 @@ static int marks;
 static void full_again(const char *why) { LOG("[car] %s: the full size is set again", why); left_alone = 0; marks = 1; new_size = 1; }
 static void followed(void)                             /* after each look */
 {
-  if (left_alone && had_phone == 4 && is.session <= 1) full_again("the iPhone was unplugged");
+  if (left_alone && !theirs && had_phone == 4 && is.session <= 1) full_again("the iPhone was unplugged");
   if (marks && is.session > 1) { marks = 0; if (leave_mark(L"full-try")) trying = GetTickCount() | 1; }
   had_phone = is.session;
 }
 static void next_one(u32 now)                          /* DiPO.exe has ended. The unit starts it anew, and that one has the unit's own size */
 {
   had_phone = 0;
-  if (left_alone) return;
+  if (left_alone || theirs) return;
   if (!carplay_size || (!trying && now - found_at > SETTLE_MS)) { full_again("for the next DiPO.exe"); return; }
   LOG("[car] that was within a minute of the full size, so the next one is left alone");
   left_alone = 1;
@@ -815,12 +817,21 @@ static void place_under(void)
 }
 
 /* ---- the thread that does all this ---- */
+/* 1: this page is gone, and "CarPlay" was the menu's last word before the phone was asked and is it still. So the car's own CarPlay page may be what
+ * comes now, and DiPO.exe would pass over the menu's "CarPlay" for it: if the car took the screen here, that page would stay black. Only with a picture
+ * that it can show */
+static int for_its_page(void)
+{
+  int small = stream_is.height > 0 && stream_is.width <= (int)unit_size[0] && stream_is.height <= (int)unit_size[1];
+  return phase == OURS && said == SAID_CARPLAY && small && (!full || ending) && word(build->status) == SAID_CARPLAY;
+}
 static __attribute__((noinline)) void end_live(int how)
 {
   LOG("[car] end (%d): %u pictures, %u key pictures, %u kB, the largest %u bytes, emptied %u times; decoded %u, drawn %u", how, count.pictures, count.keys, count.bytes >> 10, count.most, count.freed, video_pictures, its_way->shown());
   if (gate.hidden) LOG("[ring] the unit's player: %u pictures kept from it, %u times it was faster", gate.hidden, gate.slipped);
   gate.hidden = gate.slipped = 0;
-  lent_end(); give_back();
+  lent_end();
+  if (for_its_page()) LOG("[car] the menu says \"CarPlay\" as before: the phone keeps the screen, for the car's own page"); else give_back();
   if (area_was[2]) place_touches(area_was);
   if (its_way->under) { carplay_w = 0; place_under(); }  /* before the filters go: an opening one would still put the picture up */
   its_way->stop();
@@ -865,6 +876,35 @@ static __attribute__((noinline)) void put_back(void)   /* the app ends: the unit
   if (size && is.settings) set_settings(0);
   undo_settings = undo_told = 0;
   log_sync();
+}
+
+/* The car's own CarPlay page cannot show our size, and this app may go on running behind it. Every iPhone that connected then was told ours, so that page stayed
+ * dead however often the iPhone was unplugged. So the unit gets its own size back as soon as that page is opened, as at the app's end, and ours comes again when
+ * this app is in full view: an iPhone gets the size of the page that was used last. data\\theirs keeps that for the app's next start. The tile does not
+ * count as being there, as it may stay open behind the other page. */
+static __attribute__((noinline)) void whose_page(u32 now)      /* after each look */
+{
+  enum { LEAVES_MS = 1000 };                           /* when full view is left, the menu's word for what comes instead may be a little late */
+  static int counts, was_here, seen;                   /* counts: a "CarPlay" that was there when the app started is out of date. seen: the menu says it, and this app is not in full view */
+  static u32 since, wait;
+  int here = full == PLACE_FULL;
+  if (here || is.status != SAID_CARPLAY) counts = 1;
+  if (here || is.status != SAID_CARPLAY || phase == LENT) seen = 0;      /* while the screen is lent that is our own note */
+  else if (counts && !seen) { seen = 1; since = now; wait = was_here ? LEAVES_MS : 0; }
+  was_here = here;
+  if (theirs && here) {
+    LOG("[car] this app is in full view again after the car's own CarPlay");
+    if (theirs == 2) full_again("in full view");
+    theirs = 0;
+    no_mark(L"theirs");
+  } else if (!theirs && seen && now - since >= wait) {
+    LOG("[car] the car's own CarPlay has been opened: iPhones get the size for that");
+    theirs = carplay_size || new_size > 0 ? 2 : 1;
+    new_size = marks = 0;
+    put_back();
+    trying = 0; no_mark(L"full-try");                  /* our size is not there any more, so nothing can go down with it */
+    leave_mark(L"theirs");
+  }
 }
 
 /* 1: DiPO.exe has been found, and is one that is known */
@@ -916,6 +956,7 @@ IN_RUN int run(const picture_way *way, u32 looked)
         if (phase >= WAITING) { turn_to(WAITING); end_live(LIVE_NO); }      /* there is nobody to give it back to */
         return 0;
       }
+      whose_page(now);
       if (again) once_more = again->due() == DUE_NOW;             /* the connected iPhone has the small size, and can connect once more */
       followed();
     }

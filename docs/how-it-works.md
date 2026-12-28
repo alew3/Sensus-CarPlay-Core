@@ -34,6 +34,10 @@ The first iPhone after a start of the head unit is told the settings, which are 
 written, and before the iPhone connects. The core writes 748 × 856 pixels, 134 × 153 mm and 60 pictures a second. The settings also scale
 touches, so they always have to fit the iPhone that is connected at the moment.
 
+The car's own CarPlay page cannot show the larger picture. So both are the car's again as soon as the menu says "CarPlay" while the app is not in full
+view, also if the app goes on running behind that page, and ours once the app is in full view again. An iPhone gets the size of the page that was used
+last; `data\theirs` keeps that for the app's next start. It keeps its size until it is connected again, so it has to be unplugged once after each change.
+
 How many pictures really come is up to the iPhone.
 
 ## 2. Getting the picture
@@ -51,6 +55,10 @@ Before the call, `take()` notes the screen as the phone's already. Then `DiPO.ex
 the car's own CarPlay page, which would end the app.
 
 When the menu says something else (camera, call, message), the screen is the car's. The core waits, and asks again afterwards.
+
+When the app's page is closed, the core gives the screen back to the car. One case is left out: the menu's last word was "CarPlay" already when the core
+asked, and the iPhone's picture has the car's own size. Then the car's own CarPlay page may be what comes next. `DiPO.exe` passes over the menu's
+"CarPlay" for it, as it has noted that word already, so without the iPhone's screen that page would stay black.
 
 Who has the screen is one state, `phase` in `core/carplay.c`: `IDLE` → `CONNECTING` → `WAITING` → `OURS` → `LENT` → `WAITING`. `LENT` is the camera, a call or a
 dark screen. What leads from one to the next is what `DiPO.exe` has noted, which stays until the menu's next word. `DiPO.exe` gives no signal that
