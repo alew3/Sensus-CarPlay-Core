@@ -18,7 +18,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 
 STORIES = ["show", "small", "menu", "jam", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "newchance", "back", "busy", "leave", "crash", "own", "ringlater", "faster", "clock", "swipes", "broken", "early", "again", "tile", "smalltile", "rival", "connecting", "comesback", "wrongplaces", "show_new", "menu_new", "leave_new", "tile_new", "other_new", "connecting_new", "wrongplaces_new",
-           "map", "mapchip", "mapkeys", "mapslow", "mapother", "map_new", "mapdown", "maptries", "mapback", "mapwrong", "mapdeaf", "maptaken", "share", "shareknown", "shareother", "sharedown", "sharetwice", "early4", "direct", "directother", "directfew", "directstart", "sorting", "reverse", "reverse_call", "reverse_dark", "reverse_short", "reverse_end", "reverse_new", "lateword", "replug", "sametime", "lateend", "twice", "twice_word", "queuelock"]
+           "map", "mapchip", "mapkeys", "mapslow", "mapother", "map_new", "mapdown", "maptries", "mapback", "mapwrong", "mapdeaf", "maptaken", "share", "shareknown", "shareother", "sharedown", "sharetwice", "early4", "direct", "directother", "directfew", "directstart", "sorting", "copying", "copydirect", "reverse", "reverse_call", "reverse_dark", "reverse_short", "reverse_end", "reverse_new", "lateword", "replug", "sametime", "lateend", "twice", "twice_word", "queuelock"]
 STORIES += [s + "_30" for s in ("plane", "small", "menu", "jam", "playerless", "lateend", "silent", "nothing", "gone", "stale", "other", "wrongplaces", "closed", "refused", "newchance", "back", "busy", "leave", "crash", "own", "ringlater", "faster", "clock", "swipes", "broken", "early", "again",
                                 "rival", "connecting", "comesback", "nextphone", "away", "strange", "handed", "nolist", "toolate", "slow", "race", "race2", "covered", "coveredlong", "camerastream", "camerarace", "cameratwice", "camerafirst", "reverse", "reverse_call", "reverse_short", "reverse_end", "reverse_late", "reverse_twice", "reverse_left", "reverse_cross", "reverse_pending", "owner2", "reverse_gap", "reverse_jam", "reverse_popup", "camerahomesees", "camerahome", "camerahomeback", "camerahomecall", "camerahomeend", "camerahomeother", "camerahomeunplug", "saysno", "notjoined", "nokey", "opening", "twice", "notmade", "queuelock",
                                 "rejoin", "rejoinpause", "rejoinsilent", "rejoinmutekept", "rejoinagain", "rejoinagain2", "rejoinagain3", "rejoinagain4", "rejoinagain5", "rejoinagain6", "rejoinagain7", "rejoincall", "rejoinlost", "rejoinself", "rejoinpulled", "rejoinend", "rejoinyank", "rejoinlate", "rejoinjam", "rejointired", "rejoinmark", "rejoinmend", "rejoinmend2", "stillfull", "notfull", "beginjam", "beginlost", "crossed", "rejoincamera", "rejoinpending", "rejoincovered", "rejoinring", "rejoinonce", "rejoinoff", "rejoinother", "otherphone", "rejoinendjam")] + ["race", "race2"]
@@ -245,6 +245,14 @@ class Decoder:
     use, open_ = "", 0
 
 
+class Copy:
+    """of a picture out of the decoder's memory, row by row"""
+    hold, rows, given_back, late = 0, 0, {}, 0
+    def row(at):
+        c = Copy; c.rows += 1; c.late += any(a <= at < a + n and a not in sizes for a, n in c.given_back.items())
+        if c.hold and c.rows % 500 == 100: ms, c.hold = c.hold, 0; pause("Sleep", now + ms)      # as if a more urgent thread had come in between
+
+
 def arg(i): return uc.reg_read(R[i]) if i < 4 else u32(uc.reg_read(UC_ARM_REG_SP) + 4 * (i - 4))
 
 
@@ -294,7 +302,9 @@ def on_call(_uc, at, _size, _):
     if n == "GetTickCount": r = int(now)
     elif n == "LocalAlloc": r = alloc(arg(1))
     elif n == "LocalFree": spare.setdefault(sizes.pop(arg(0)), []).append(arg(0))
-    elif n == "memcpy": uc.mem_write(arg(0), bytes(uc.mem_read(arg(1), arg(2)))); return
+    elif n == "memcpy":
+        uc.mem_write(arg(0), bytes(uc.mem_read(arg(1), arg(2))))
+        return Copy.row(arg(1)) if STORY in ("copying", "copydirect") and arg(2) == 748 and not in_call else None
     elif n == "Sleep": return pause("Sleep", now + max(1, arg(0)))
     elif n == "CreateEventW": r = handle("event " + (wstr(arg(3)) if arg(3) else "")); events[r] = bool(arg(2))
     elif n == "CreateMutexW": r = handle("mutex " + (wstr(arg(2)) if arg(2) else "")); last_error = 183 if arg(2) and wstr(arg(2)) in owned else 0
@@ -441,7 +451,7 @@ def on_call(_uc, at, _size, _):
     elif n == "omx.allocate":
         b = alloc(0x4C); w32(b, 0x4C, 0, alloc(arg(4)), arg(4)); w32(arg(1), b); dec.buffers[arg(2)].append(b)
         if sum(len(x) for x in dec.buffers.values()) == dec.ports[0][4] + dec.ports[1][4]: omx_state(dec, 2)
-    elif n == "omx.free": assert dec.state == 1; b = arg(2); assert u32(b + 8) not in Share.images.values(), "a buffer goes while the graphics have it"; dec.buffers[arg(1)].remove(b); [spare.setdefault(sizes.pop(x), []).append(x) for x in (u32(b + 8), b)]
+    elif n == "omx.free": assert dec.state == 1; b = arg(2); assert u32(b + 8) not in Share.images.values(), "a buffer goes while the graphics have it"; dec.buffers[arg(1)].remove(b); Copy.given_back[u32(b + 8)] = sizes[u32(b + 8)]; [spare.setdefault(sizes.pop(x), []).append(x) for x in (u32(b + 8), b)]
     elif n == "omx.fill":
         assert arg(1) not in dec.free_out; dec.free_out.append(arg(1))
         if u32(arg(1) + 8) in Share.seen[-2:]: Share.failed.append(u32(arg(1) + 8))
@@ -2158,6 +2168,20 @@ def directstart():
 def sorting():
     connected(); live(); advance(5000); ages = [int(x) for x in re.findall(r"a picture is decoded (\d+) ms after it came", the_log())]
     check("a decoder that insists on sorting: pictures all the same, each a picture later", drawn["n"] > 200 and "as they are decoded: 80001019" in the_log() and ages and min(ages) >= 10, (drawn["n"], ages))
+
+
+def copying():
+    connected(); live(); advance(2500); Copy.hold, then = 40, now
+    while Copy.hold and now - then < 1000: advance(1)
+    check("a picture is just being copied", not Copy.hold); press(2, 0); advance(1500)
+    check("the stream is stopped meanwhile: nothing is read from memory that the decoder has got back", Decoder.freed == 1 and not Copy.late, (Decoder.freed, Copy.late))
+
+
+def copydirect():
+    """the same, while the graphics read the decoder's own buffers"""
+    put(HOME + "data\\share-good"); connected(); live(); advance(5000)
+    check("the pictures come straight from the decoder", drawn["shared"] and Share.seen[-1] < Share.AT); Copy.hold = 40; press(2, 0); advance(2500)
+    check("the stream is stopped: nothing is read from memory that the decoder has got back", Decoder.freed == 1 and not Copy.late, (Decoder.freed, Copy.late))
 
 
 def reversing(name, first, wait):
