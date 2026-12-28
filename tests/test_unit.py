@@ -2087,16 +2087,6 @@ def mapother():
     check("another DipoClient.dll is not touched", now_is("dim") == (-3,) and Dim.room_at == Dim.ROOM and u32(Dim.SERVER + 0x1C) == Dim.LIB + 0x74540, props)
 
 
-def exits():
-    """as end_it(), but the program's other threads are gone with it, as on the unit. Gives how long it took"""
-    global came, updates
-    timers.clear(); threads.append(gui); gui.wake, gui.then, then = now, lambda: 0, now
-    while gui in threads and now - then < 20000: advance(1)
-    took = now - then
-    for x in (threads, pending, born, held): x.clear()
-    came = updates = 0; advance(1000); return took
-
-
 def mapfirst():
     map_on(30); advance(1200); Dim.alive = False; Car.unplug(); advance(1000); exits()
     put("\\left", bytes(uc.mem_read(Dim.LIB, Dim.END - Dim.LIB)))
@@ -2185,16 +2175,6 @@ def maptaken():
     Car.put(0xD03B0, 0x206000); Car.put(0x206008, 1); advance(300); check("the iPhone guides a route", now_is("route") == (1,), props)
     Car.put(0x206008, 2); advance(300); check("the car's own navigation has taken over", now_is("route") == (2,) and "guided by the car's own navigation" in the_log(), props)
     press(4, 0); advance(500); check("off: the display is as it was", bytes(uc.mem_read(Dim.DU, 0x70000)) == Dim.before, hex(Dim.shown()))
-
-
-def exits():
-    """as end_it(), but the program's other threads are gone with it, as on the unit. Gives how long it took"""
-    global came, updates
-    timers.clear(); threads.append(gui); gui.wake, gui.then, then = now, lambda: 0, now
-    while gui in threads and now - then < 20000: advance(1)
-    took = now - then
-    for x in (threads, pending, born, held): x.clear()
-    came = updates = 0; advance(1000); return took
 
 
 def mapend():
