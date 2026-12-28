@@ -17,9 +17,9 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-STORIES = ["show", "small", "menu", "jam", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "leave", "crash", "own", "faster", "clock", "swipes", "broken", "early", "again", "tile", "smalltile", "rival", "connecting", "wrongplaces", "show_new", "menu_new", "leave_new", "tile_new", "other_new", "connecting_new", "wrongplaces_new",
+STORIES = ["show", "small", "menu", "jam", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "newchance", "back", "busy", "leave", "crash", "own", "faster", "clock", "swipes", "broken", "early", "again", "tile", "smalltile", "rival", "connecting", "wrongplaces", "show_new", "menu_new", "leave_new", "tile_new", "other_new", "connecting_new", "wrongplaces_new",
            "map", "mapchip", "mapkeys", "mapslow", "mapother", "map_new", "mapdown", "maptries", "mapback", "mapwrong", "mapdeaf", "maptaken", "share", "shareknown", "shareother", "sharedown", "sharetwice", "early4", "direct", "directother", "directfew", "directstart", "sorting", "reverse", "reverse_call", "reverse_dark", "reverse_short", "reverse_end", "reverse_new", "lateword", "replug", "sametime", "lateend", "twice", "twice_word", "queuelock"]
-STORIES += [s + "_30" for s in ("plane", "small", "menu", "jam", "playerless", "lateend", "silent", "nothing", "gone", "stale", "other", "wrongplaces", "closed", "refused", "back", "busy", "leave", "crash", "own", "faster", "clock", "swipes", "broken", "early", "again",
+STORIES += [s + "_30" for s in ("plane", "small", "menu", "jam", "playerless", "lateend", "silent", "nothing", "gone", "stale", "other", "wrongplaces", "closed", "refused", "newchance", "back", "busy", "leave", "crash", "own", "faster", "clock", "swipes", "broken", "early", "again",
                                 "rival", "connecting", "nextphone", "away", "strange", "handed", "nolist", "toolate", "slow", "race", "race2", "covered", "coveredlong", "camerastream", "camerarace", "cameratwice", "camerafirst", "reverse", "reverse_call", "reverse_short", "reverse_end", "reverse_late", "reverse_twice", "reverse_left", "reverse_cross", "reverse_pending", "owner2", "reverse_gap", "reverse_jam", "reverse_popup", "camerahomesees", "camerahome", "camerahomeback", "camerahomecall", "camerahomeend", "camerahomeother", "camerahomeunplug", "saysno", "notjoined", "nokey", "opening", "twice", "notmade", "queuelock",
                                 "rejoin", "rejoinpause", "rejoinsilent", "rejoinmutekept", "rejoinagain", "rejoinagain2", "rejoinagain3", "rejoinagain4", "rejoinagain5", "rejoinagain6", "rejoinagain7", "rejoincall", "rejoinlost", "rejoinself", "rejoinpulled", "rejoinend", "rejoinyank", "rejoinlate", "rejoinjam", "rejointired", "rejoinmark", "rejoinmend", "rejoinmend2", "stillfull", "notfull", "beginjam", "beginlost", "crossed", "rejoincamera", "rejoinpending", "rejoincovered", "rejoinring", "rejoinonce", "rejoinoff", "rejoinother", "otherphone", "rejoinendjam")] + ["race", "race2"]
 if "--shard" in sys.argv:                                                     # 2/6: only the second sixth of them, for several PCs at once
@@ -401,7 +401,7 @@ def on_call(_uc, at, _size, _):
         assert not any(at <= a < at + 0x400 for at in (Car.STOP, Car.START)), "it writes into the library's code: %x" % a
         if Car.crossing and a == Car.INPUT + 0x38 and Car.get(Car.STATUS) == 1: Car.crossing = 0; w32(Car.QUEUE + 20, 0, 2); Car.said(2)      # the menu says "media" right after the app has looked
         if a == Car.STATUS and Car.between and u32(arg(2)) != 3: Car.between.pop()()
-        if Car.lives and STORY != "refused": Car.mem[a:a + size] = uc.mem_read(arg(2), size); Car.written.append((a, size)); w32(arg(4), size); r = 1
+        if Car.lives and Car.writable: Car.mem[a:a + size] = uc.mem_read(arg(2), size); Car.written.append((a, size)); w32(arg(4), size); r = 1
         if Car.camera_at and Car.camera_at == {(Car.STATUS, 3): "poked", (Car.ASK, 1): "asked"}.get((a, Car.mem[a])): Car.camera_at = None; Car.event(lambda: Car.said(0))
         if Car.crossed and a == Car.KEY and Car.get(a) != Car.BUTTON:       # the menu says something right now: it does not ask for the lock
             Car.crossed = False; w32(Car.QUEUE + 20, 0, Car.get(Car.STATUS)); w32(Car.QUEUE + 8, 8, 0, 1); Car.woken = Car.signalled = True
@@ -541,6 +541,7 @@ class Car:
     needs_ms, ended, pauses, once_more = 3000, 0, [], []
     pended, wiped, crossing, pending = False, [], 0, False
     UNIT, OURS = (748, 480, 134, 86, 8, 60), (748, 856, 134, 153, 8, RATE)
+    writable = STORY != "refused"
     mem, lives, written, says, asked_menu, asked_phone, fingers, sent, lost = bytearray(HIGH), True, [], [], [], [], [], [], 0
     whole = False                                                            # a whole picture is sent next
     signalled, woken, locked, waits, todo, busy, slow = False, False, False, False, [], 0, 0
@@ -1923,6 +1924,12 @@ def refused():
     Car.connect(); advance(700); press(2, 1); advance(3000); check("not by Show CarPlay either", not Car.says and props["live"] == 0)
 
 
+def newchance():
+    start(); place(4); Car.writable = False; press(1, 1); Car.put(Car.CLIENT + 0x160, *Car.UNIT); advance(1500); check("DiPO.exe cannot be written", props["car"] == -1, props)
+    Car.lives = False; running.remove("DiPO.exe"); advance(3000); Car.lives = Car.writable = True; running.insert(2, "DiPO.exe"); Car.begin(); advance(8000)
+    check("the unit has started it anew: that one is given a chance", props["car"] == 1, props)
+
+
 def look_at(n):
     """the driver display beside what ffmpeg made of picture n, blurred to 16 x 12 dots of brightness: tests/data/map.txt"""
     at = Dim.shown(); s = Dim.screen(at); y = 40
@@ -2365,5 +2372,5 @@ broken = [hex(a) for a, n in sizes.items() if bytes(uc.mem_read(a + n, 16)) != b
 check("no write behind a block of memory", not broken, broken)
 errors = [x for x in the_log().splitlines() if "ERROR" in x or " there is no " in x]
 if VERBOSE: print(the_log())
-check("no errors in the log but those expected", STORY in ("mapslow", "mapwrong", "mapdeaf", "mapother", "mapdown", "maptries", "sharedown", "sharetwice", "directstart", "broken", "silent", "busy", "nothing", "gone", "stale", "other", "wrongplaces", "closed", "refused", "crash", "race", "race2", "toolate", "slow", "strange", "nolist", "notjoined", "nokey", "camerafirst", "covered", "notmade", "reverse_late", "rejoinpending", "rejoinsilent", "rejoinmutekept", "rejoinendjam", "rejoinlost", "rejointired", "rejoinmend", "rejoinmend2", "reverse_jam", "rejoinjam", "beginjam", "beginlost", "crossed") or CASE == "map_new" or not errors, errors)
+check("no errors in the log but those expected", STORY in ("mapslow", "mapwrong", "mapdeaf", "mapother", "mapdown", "maptries", "sharedown", "sharetwice", "directstart", "broken", "silent", "busy", "nothing", "gone", "stale", "other", "wrongplaces", "closed", "refused", "crash", "newchance", "race", "race2", "toolate", "slow", "strange", "nolist", "notjoined", "nokey", "camerafirst", "covered", "notmade", "reverse_late", "rejoinpending", "rejoinsilent", "rejoinmutekept", "rejoinendjam", "rejoinlost", "rejointired", "rejoinmend", "rejoinmend2", "reverse_jam", "rejoinjam", "beginjam", "beginlost", "crossed") or CASE == "map_new" or not errors, errors)
 sys.exit(1 if fails else 0)
