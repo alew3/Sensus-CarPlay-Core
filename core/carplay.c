@@ -278,19 +278,22 @@ static int size_in(const u32 *v, int n)                /* 1: ours, 0: the unit's
 {
   return !memcmp(v, our_size, 4u * (u32)n) ? 1 : !memcmp(v, unit_size, 4u * (u32)n) ? 0 : -1;
 }
+/* the two places themselves. Nothing here waits for the log: carplay_crashed() comes here too */
+static int write_settings(u32 at, const u32 *to) { return poke(at, to, sizeof our_size); }
+static int write_told(u32 at, const u32 *to) { return poke(at + 0x18, to, 16) && poke_word(at + 0x10, to[5]); }
 int set_settings(int ours)
 {
   const u32 *to = ours ? our_size : unit_size;
   LOG("[car] picture size in the settings: %ux%u", to[0], to[1]);
   log_sync();
-  return poke(is.settings, to, sizeof our_size);
+  return write_settings(is.settings, to);
 }
 static int set_told(int ours)
 {
   const u32 *to = ours ? our_size : unit_size;
   LOG("[car] the next iPhone is told %ux%u", to[0], to[1]);
   log_sync();
-  return poke(is.told + 0x18, to, 16) && poke_word(is.told + 0x10, to[5]);
+  return write_told(is.told, to);
 }
 
 static int told_ours(void) { u32 t[4]; return is.told && peek(is.told + 0x18, t, sizeof t) && size_in(t, 4) == 1; }
@@ -351,12 +354,26 @@ static void who_has(void)                              /* what the menu said las
   if (build->kind->left_over && phase != OURS) build->kind->left_over();      /* the screen is not left over from a loan while it is ours: that is the camera, whose word comes in a moment */
 }
 
+/* The program crashes, on whatever thread: nobody else puts the car's own size back, and every iPhone from then on would get ours, which the car's own
+ * CarPlay page cannot show, until the unit restarts. So look() notes where our size is; 0: not there. The other threads go on for a moment: until it is
+ * sure that somebody has dealt with the error after all, look() leaves the size alone. */
+static volatile u32 undo_settings, undo_told, crashed;
+enum { DYING_MS = 2000 };
+void carplay_crashed(void)                             /* from the handler in log.c: nothing is waited for, and only a write that fails is a line in the log */
+{
+  u32 settings = undo_settings, told = undo_told;
+  if (!settings && !told) return;
+  crashed = GetTickCount() | 1;
+  if (told) write_told(told, unit_size);
+  if (settings) write_settings(settings, unit_size);
+}
+
 int look(void)                                         /* 0: DiPO.exe is not there any more */
 {
   static u32 told[4] = { 99, 99, 99, 99 };
   u32 client;
   u8 stream = 0;
-  if (!peek(build->client, &client, 4)) return 0;
+  if (!peek(build->client, &client, 4)) { undo_settings = undo_told = 0; return 0; }      /* the next one has them elsewhere */
   is.client = client; is.settings = client ? word(client + build->settings) : 0; is.told = build->kind->told(client);
   if (is.settings) is.settings += 0x60;
   is.screen = word(build->screen); is.input = word(build->input);
@@ -371,7 +388,9 @@ int look(void)                                         /* 0: DiPO.exe is not the
   await_word();
   int phone = is.session == 3 || is.session == 4;
   static int refused;                                  /* then the page says that it is out of reach */
-  int size = refused ? 0 : sizes();
+  if (crashed && !ending && (int)(GetTickCount() - crashed) > DYING_MS) { crashed = 0; new_size = 1; LOG("[car] the program goes on after all: the full size again"); }
+  int size = refused ? 0 : crashed ? carplay_size : sizes();
+  undo_settings = size == 2 || size == 3 ? is.settings : 0; undo_told = size == 1 || size == 2 ? is.told : 0;
   if (size < 0) refused = 1;
   if (refused) size = new_size = 0;
   carplay_size = size;
@@ -804,6 +823,7 @@ static __attribute__((noinline)) void put_back(void)   /* the app ends: the unit
   if (build->kind->again) build->kind->again->closing();
   if (late ? told_ours() : is.told != 0) set_told(0);  /* the next one is told so even if none is there now */
   if (size && is.settings) set_settings(0);
+  undo_settings = undo_told = 0;
   log_sync();
 }
 

@@ -69,7 +69,7 @@ static LONG on_crash(void **info)
   static char t[900];
   const DWORD *r = info[0], *c = info[1];              /* EXCEPTION_RECORD; CONTEXT: flags, r0 to r12, sp, lr, pc, psr */
   DWORD put;
-  if (r[0] >> 30 == 3 && r[0] != 0xE06D7363) display_crashed();      /* first of all: the driver display is the car's again. Not for a C++ throw, which is caught */
+  if (r[0] >> 30 == 3 && r[0] != 0xE06D7363) { display_crashed(); carplay_crashed(); }      /* first of all: the driver display is the car's again, and so is the size. Not for a C++ throw, which is caught */
   if (count++ > 5 || out == INVALID_HANDLE_VALUE) return 0;
   int n = fmt(t, sizeof t, "\r\nERROR [crash] code %x at %x, address %x %x\r\n", r[0], r[3], r[4] ? r[5] : 0, r[4] > 1 ? r[6] : 0);
   for (int i = 1; i <= 17; i++) n += fmt(t + n, (int)sizeof t - n, "%s=%x ", i == 14 ? "sp" : i == 15 ? "lr" : i == 16 ? "pc" : i == 17 ? "psr" : i > 10 ? "r1+" : "r", c[i]);
