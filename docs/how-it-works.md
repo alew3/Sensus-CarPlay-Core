@@ -217,6 +217,13 @@ A pulled cable does not end the stream inside `DiPO.exe`, so a phone that connec
 **One answer for each connection.** `/info` names the second screen, and the answer to the first SETUP says that it may be used (`enabledFeatures`). An iPhone that got only the first of the two asked for no map
 and ended the session (in a car). It asks for SETUP first and for `/info` a tenth of a second later, but nothing says that it has to. So the first question of a connection decides, and the other one gets the same answer.
 
+**An adapter that mixes up the two screens is told of one.** It is known by its picture: the middle screen comes in 640 × 384, which no iPhone is told for it. `guard()` sees the size of each stream as it begins, so this is
+noticed on the car's own CarPlay page too, with the app closed behind it. What it says of itself in its first SETUP is made into
+one number: which of 24 words are there, the numbers of its AirPlay and its system, and whether its address was made as Linux does it. That number is kept (`data\map-not-0` to `-3`), and from its next connection
+on such an adapter is told of the middle screen only. All others have the map as ever. If that number is of no use, as an iPhone says the same of itself or the adapter says something else each time, the map is turned
+off (`DIM_MIXED_UP`). In a car an adapter had 10 of the words, the numbers 566, 0 and 19, and an address as Linux makes it, the same each time. An iPhone there had 13 words and 1015, 27 and 24. While the map is turned off
+nothing is known of who connects, as `DiPO.exe` is left alone then.
+
 **No picture may be left out.** The iPhone sends one whole picture by itself, the first. If it is gone, as when the app is opened while the iPhone is
 connected, `ask_for_key()` in `map.c` asks for another with `forceKeyFrame`. The screen's `uuid` has to be in `params`: beside the type, as
 Lysview 2.0 has it, the iPhone sends one of the middle screen, and CarPlay ended with that in a car

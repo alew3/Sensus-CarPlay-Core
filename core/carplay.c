@@ -611,13 +611,16 @@ static h264_sps stream_is;
  * unit's own CarPlay page may be the one that asks for the pictures. */
 static struct { u32 hidden, slipped; } gate;
 
+static volatile u32 begins_with;                       /* the size of a stream that has just begun, whichever page it is for: width << 16 | height. 0: seen to */
 static int first_is_large(void)                        /* at `got`: 8 bytes of time with their length, a picture's length, its first unit's length, that unit */
 {
   u8 b[64];
   h264_sps s;
   for (u32 i = 0; i < sizeof b; i++) b[i] = ring->data[(ring->got + 16 + i) % RING];
   u32 n = (u32)b[0] << 24 | b[1] << 16 | b[2] << 8 | b[3];
-  return h264_read_sps(&s, b + 4, n < 60 ? n : 60) && (s.width > (int)unit_size[0] || s.height > (int)unit_size[1]);
+  if (!h264_read_sps(&s, b + 4, n < 60 ? n : 60)) return 0;
+  begins_with = (u32)s.width << 16 | (u32)s.height;
+  return s.width > (int)unit_size[0] || s.height > (int)unit_size[1];
 }
 
 static DWORD guard(void *unused)
@@ -760,6 +763,16 @@ static int leave_mark(const wchar_t *name)
   return 1;
 }
 int has_mark(const wchar_t *name) { return there(name); }
+u32 noted(const wchar_t *name, u32 v)
+{
+  wchar_t w[300];
+  DWORD n = 0;
+  HANDLE h = CreateFileW(kept(w, name), v ? GENERIC_WRITE : GENERIC_READ, 0, 0, v ? CREATE_ALWAYS : OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
+  if (h == INVALID_HANDLE_VALUE) return 0;
+  int ok = v ? WriteFile(h, &v, 4, &n, 0) : ReadFile(h, &v, 4, &n, 0);
+  CloseHandle(h);
+  return ok && n == 4 ? v : 0;
+}
 void keep_mark(const wchar_t *name, int on) { if (on) leave_mark(name); else no_mark(name); }
 
 /* the map for the driver display: whether it was on, and whether the unit went down with it (map.c) */
@@ -1096,7 +1109,7 @@ IN_RUN int run(const picture_way *way, u32 looked)
       if (!look()) {
         LOGE("[car] DiPO.exe has ended");
         map_gone();
-        calls = 0; area_was[2] = 0; player_gets = ALL; carplay_link = LINK_NONE; carplay_size = 0;      /* its handle stays open: the other thread may be using it */
+        calls = 0; area_was[2] = 0; player_gets = ALL; begins_with = 0; carplay_link = LINK_NONE; carplay_size = 0;      /* its handle stays open: the other thread may be using it */
         noted_at = again_at = left_at = quiet = 0;
         if (phase >= WAITING) { turn_to(WAITING); end_live(LIVE_NO); }      /* there is nobody to give it back to */
         return 0;
@@ -1105,6 +1118,7 @@ IN_RUN int run(const picture_way *way, u32 looked)
       if (again) once_more = again->due() == DUE_NOW;             /* the connected iPhone has the small size, and can connect once more */
     }
     map_beat(now, (int)is.session);
+    if (!way->under && begins_with) { u32 size = begins_with; begins_with = 0; map_middle((int)(size >> 16), (int)(size & 0xFFFF)); }      /* the car's own page may show it, and this app be closed */
     static int opened;
     if (!opened && carplay_link == LINK_PHONE) { opened = 1; open_ring(); }
     if (!way->under && phase < OURS) { if (phase < WAITING) note_early(now); else note_wait(now); go = go && wanted; }
@@ -1143,7 +1157,7 @@ IN_RUN int run(const picture_way *way, u32 looked)
         u32 t = now - connected;
         if ((int)t < 1000 || (t < 5000 && !word_came())) { turn_to(CONNECTING); carplay_live = LIVE_ASKED; continue; }
         LOG("[car] connected for %u ms; the iPhone's first word has come: %d", t, word_came());
-        if (!way->under && noted_at && (int)(noted_at - connected) < 300 && word_came()) adapter = -1;      /* the screen was open to it all the time */
+        if (!way->under && noted_at && (int)(noted_at - connected) < 300 && word_came()) { adapter = -1; map_iphone(); }      /* the screen was open to it all the time */
       }
       connecting = connected = 0;
       note_ends(ASKED);
