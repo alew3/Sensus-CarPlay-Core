@@ -95,6 +95,9 @@ static int install(void)                               /* 1: it is there; 0: not
     if (thunk[0] == 0xE59FC000 && head[0] == INSIDE_MAGIC && head[2] == lib) { there = thunk[2]; LOG("[map] it is in DiPO.exe already, at %x", there); return 1; }
     if (thunk[0] != 0xE59FC000 || head[0] >> 8 != INSIDE_MAGIC >> 8) { LOGE("[map] another program is there already"); return DIM_OTHER; }
     LOG("[map] an older one is in DiPO.exe, it is replaced");      /* its memory is left alone: the iPhone may be using it */
+  } else {                                             /* the iPhone was unplugged after an earlier start had ended: nothing leads to our memory any more, but it is still there */
+    u32 was_at = noted(L"map-at", 0), head[3] = { 0 };
+    if (was_at && dipo_peek(was_at, head, 12) && head[0] == INSIDE_MAGIC && head[2] == lib) { there = was_at; LOG("[map] it is in DiPO.exe still, at %x", there); return 1; }
   }
   HANDLE core = dll_load("coredll.dll"), ws = dll_load("ws2.dll"), dipo = dipo_process();
   void *(*get)(HANDLE, void *, DWORD, DWORD, DWORD) = dll_function(core, "VirtualAllocEx");
@@ -131,7 +134,7 @@ static int install(void)                               /* 1: it is there; 0: not
   if (!dipo_poke(at, mine, front) || !dipo_peek(at, back, front) || memcmp(mine, back, front)) { LOGE("[map] it did not arrive whole"); return DIM_CLOSED; }
   flush(dipo, (void *)at, front);
   ihu_free(mine); ihu_free(back);
-  there = at;
+  there = at; noted(L"map-at", at);
   attach();
   return 1;
 }
