@@ -801,7 +801,7 @@ static void followed(void)                             /* after each look */
 }
 static void next_one(u32 now)                          /* DiPO.exe has ended. The unit starts it anew, and that one has the unit's own size */
 {
-  had_phone = 0;
+  had_phone = 0; new_size = 0;                         /* what was not written yet was for the one that has ended */
   if (left_alone || theirs) return;
   if (!carplay_size || (!trying && now - found_at > SETTLE_MS)) { full_again("for the next DiPO.exe"); return; }
   LOG("[car] that was within a minute of the full size, so the next one is left alone");
