@@ -39,6 +39,7 @@ void map_trying(int on);                               /* a mark while an iPhone
 /* ---- map.c ---- */
 void map_beat(u32 now, int session);                   /* on carplay.c's thread */
 void map_gone(void);
+void map_end(void);                                    /* the app ends */
 void map_was_on(int rate);
 int map_gap(void);                                     /* ms from one picture on the driver display to the next, at least */
 void dim_watch(u32 came, u32 decoded, u32 drawn);      /* how the middle screen does, each a second */

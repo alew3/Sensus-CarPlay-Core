@@ -978,7 +978,7 @@ static DWORD worker(void *unused)
   /* the unit's own CarPlay page comes next, perhaps: it needs the unit's size */
   if (ready) put_back();
   if (its_way->under) trace_watch(GetTickCount(), 1);
-  map_trying(0); map_asking(0);                        /* an orderly end: the unit did not go down */
+  map_end();
   if (phase >= WAITING) end_live(LIVE_NO);
   ending = 2;                                          /* not before: carplay_end() then waits for the decoder, which end_live() stops */
   return 0;
