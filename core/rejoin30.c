@@ -197,14 +197,13 @@ static void found(void)                                /* DiPO.exe is there, and
   times = 0;
 }
 
-/* It begins several sessions within some seconds then, and says no if it is asked right before the next one (seen in a car). So it is asked again. */
+/* It begins several sessions within some seconds then, and says no if it is asked right before the next one (seen in a car). So it is asked again, at once: see phone_took_it() in car30.c, which writes that into the log. */
 static int answer(u32 waited, int comes)
 {
   enum { REFUSALS = 6, QUIET_MS = 6000 };              /* an iPhone that answers begins its stream within half a second */
   static int refusals;
   if (is.stream) { unproven = refusals = 0; return ANSWER_NONE; }
   if (is.owner == OWNER_CAR && !comes && refusals < REFUSALS) {
-    LOG("[car] the iPhone says no, %u ms after it was asked: it is asked again", waited);
     refusals++;
     return ANSWER_NO;
   }

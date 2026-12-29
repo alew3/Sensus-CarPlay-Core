@@ -7,6 +7,7 @@
 static u32 clock_ms = 5000000;
 #define GetTickCount() clock_ms
 #include "../core/trace.c"
+int ways_now(void) { return 2; }
 static int fails, silent;
 static char said[1 << 18];
 static void check(const char *what, int ok) { printf("%s %s\n", ok ? "ok   " : "FAIL ", what); if (!ok) fails++; }
@@ -32,7 +33,7 @@ static int is_whole(const char *name)
   const char *p = strstr(said, name), *end, *s;
   unsigned came = 0, ms = 0, high, low;
   int got = 0, first = -1;
-  if (!p || sscanf(strstr(p, "uneven; ") + 8, "%u pictures came", &came) != 1) return 0;
+  if (!p || sscanf(strstr(p, "1000 steps; ") + 12, "%u pictures came", &came) != 1) return 0;
   end = strstr(p, "[path] stamps ");
   for (p = strstr(p, "[path] ="); p && p < end; p = strstr(p + 1, "[path] =")) {
     char *q; ms = (unsigned)strtoul(p + 8, &q, 10);
@@ -44,7 +45,17 @@ static int is_whole(const char *name)
   return all == got - 1;
 }
 
-/* Pictures come each 17, 17, 16 ms. Every second one is shown, after two refreshes. early: each so-many-th step takes only one; late: three, and the decoder took long for it. */
+static struct { u32 off, came, seen, early; } told_is; /* what the line of that name says */
+static int told_of(const char *name)
+{
+  const char *p = strstr(said, name);
+  return p && (p = strstr(p, "off in")) && sscanf(p, "off in %u of 1000 steps; %u pictures came, %u appeared, %u", &told_is.off, &told_is.came, &told_is.seen, &told_is.early) == 4;
+}
+
+/* Pictures come each 17, 17, 16 ms. Every second one is shown, after two refreshes. early: each so-many-th step takes only one; late: three, and the decoder took long for it. Either is off, as ways.c would say,
+ * unless `well`: then the movement went on as far as it was to. */
+static int well;
+static u32 seen_at;
 static int hangs;                                      /* so many pictures in a row come and are not shown, once a second */
 static void scroll(int seconds, int early, int late, int fingers)
 {
@@ -52,13 +63,13 @@ static void scroll(int seconds, int early, int late, int fingers)
   for (int i = 0; i < seconds * 60; i++) {
     u32 begun = clock_ms; u32 eight[2] = { (u32)i * 1500, 7 };
     if (tolds < (int)(sizeof told / sizeof *told)) { told[tolds].ms = clock_ms & 0xFFFFFFF; told[tolds++].stamp = eight[0]; }
-    trace_stamp(eight); trace(PATH_CAME); trace(PATH_IN);
+    trace_stamp(eight); trace_size(900 + (u32)i % 50 * 100); trace(PATH_CAME); trace(PATH_IN);
     if (fingers && i % 30 == 0) trace(PATH_FINGER);
     int slow = late && shown % late == late - 1 && !wait;
     clock_ms += slow ? 14 : 6; trace(PATH_OUT);
     if (hangs && i % 60 < hangs) trace(PATH_SKIPPED);
     else if (wait-- > 0) trace(PATH_SKIPPED);
-    else { trace(PATH_DRAW); clock_ms += 1; trace(PATH_SEEN); shown++; wait = slow ? 2 : early && shown % early == 0 ? 0 : 1; }
+    else { trace(PATH_DRAW); clock_ms += 1; trace(PATH_SEEN); if (shown && !well && screen_steps(clock_ms - seen_at) != 2) trace(PATH_UNEVEN); seen_at = clock_ms; shown++; wait = slow ? 2 : early && shown % early == 0 ? 0 : 1; }
     clock_ms = begun + (i % 3 == 2 ? 16 : 17);
     trace_watch(clock_ms, 0);
   }
@@ -77,10 +88,12 @@ int main(void)
   scroll(8, 0, 0, 1); check("nothing is written while something moves", !*said); scroll(8, 8, 0, 1); check("nor now", !*said);
   quiet(4); check("then the roughest and the smoothest are, once each", count("roughest") == 1 && count("smoothest") == 1);
   check("each picture is there, with its own time and stamp", is_whole("the roughest") && is_whole("the smoothest"));
-  check("the smoothest has no uneven step", strstr(said, "smoothest 4 s while something was scrolled") && strstr(strstr(said, "smoothest"), ": 0 of 1000 steps uneven"));
-  check("the roughest has them", !strstr(strstr(said, "roughest"), "0 of 1000 steps uneven; 0") && strstr(said, "0 after three or more"));
+  check("the smoothest has no uneven step", strstr(said, "smoothest 4 s while something was scrolled") && strstr(strstr(said, "smoothest"), "off in 0 of 1000 steps"));
+  check("the roughest has them", told_of("roughest") && told_is.off > 100 && told_is.off == told_is.early * 1000 / (told_is.seen - 1) && strstr(said, "0 after three or more"));
   check("with the times that came with the pictures", count("[path] stamps 00000007 ") == 2 && strstr(said, " 5dc 5dc 5dc"));
   *said = 0; quiet(20); check("nothing is written twice", !*said);
+  well = 1; scroll(8, 1, 0, 1); well = 0; quiet(4); check("each one stays for one refresh, as with direct drawing: that is even", told_of("roughest") && !told_is.off && told_is.seen == told_is.came && told_is.early == told_is.seen - 1); *said = 0; quiet(20);
+  scroll(8, 2, 0, 1); quiet(4); check("and of steps that are off each one counts once", told_of("roughest") && told_is.off > 400 && told_is.off == told_is.early * 1000 / (told_is.seen - 1)); *said = 0; quiet(20);
   printf("== late\n"); scroll(6, 0, 9, 1); quiet(4); check("one that comes late out of the decoder is there as well", count("roughest") == 1 && !strstr(said, " 0 after three or more"));
   *said = 0; scroll(5, 8, 0, 1); quiet(4); check("not so soon after the last one", !*said); quiet(20); check("but later", count("roughest") == 1);
   *said = 0; quiet(20); hangs = 12; scroll(5, 0, 0, 1); hangs = 0; quiet(4); check("many come and none is shown: that is the worst there is", count("roughest") == 1 && !strstr(said, " 0 after three or more"));

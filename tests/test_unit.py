@@ -22,7 +22,8 @@ STORIES = ["show", "small", "menu", "jam", "burst", "silent", "nothing", "gone",
 STORIES += [s + "_30" for s in ("plane", "small", "menu", "jam", "playerless", "lateend", "silent", "nothing", "gone", "stale", "other", "wrongplaces", "closed", "refused", "newchance", "back", "busy", "leave", "crash", "endbusy", "own", "ownpage", "ownaway", "ownaside", "owntile", "ownopen", "ownstale", "ownlast", "ownturn", "ownkept", "ringlater", "faster", "clock", "swipes", "broken", "early", "again", "logs", "longlogs", "stickslow", "stickpulled", "stickfails", "stickfull", "longline", "gonelate", "leftalone", "healed",
                                 "rival", "connecting", "comesback", "nextphone", "away", "strange", "handed", "nolist", "toolate", "slow", "race", "race2", "covered", "coveredlong", "camerastream", "camerarace", "cameratwice", "camerafirst", "reverse", "reverse_call", "reverse_short", "reverse_end", "reverse_late", "reverse_twice", "reverse_left", "reverse_cross", "reverse_pending", "owner2", "reverse_gap", "reverse_jam", "reverse_popup", "camerahomesees", "camerahome", "camerahomeback", "camerahomecall", "camerahomeend", "camerahomeother", "camerahomeunplug", "saysno", "notjoined", "nokey", "opening", "twice", "notmade", "queuelock",
                                 "rejoin", "rejoinpause", "rejoinsilent", "rejoinmutekept", "rejoinagain", "rejoinagain2", "rejoinagain3", "rejoinagain4", "rejoinagain5", "rejoinagain6", "rejoinagain7", "rejoincall", "rejoinlost", "rejoinself", "rejoinpulled", "rejoinend", "rejoinyank", "rejoinlate", "rejoinjam", "rejointired", "rejoinmark", "rejoinmend", "rejoinmend2", "stillfull", "notfull", "beginjam", "beginlost", "crossed", "rejoincamera", "rejoinpending", "rejoincovered", "rejoinring", "rejoinonce", "rejoinoff", "rejoinother", "otherphone", "rejoinendjam",
-                                "drawnwell", "drawncut", "drawnturn", "drawnpile", "drawnfails", "drawnslower")] + ["race", "race2"]
+                                "drawnwell", "drawncut", "drawnturn", "drawnpile", "drawnfails", "drawnslower",
+                                "takes", "takescamera", "takescall", "takesmenu", "takesend", "takesnew", "takeslate", "noyes", "noyessoon", "noyeslate", "noyesnever", "noyesafter", "noyescamera", "noyescall", "noyesmenu", "noyesend", "noyescovered", "noyesnew")] + ["race", "race2"]
 if "--shard" in sys.argv:                                                     # 2/6: only the second sixth of them, for several PCs at once
     i = sys.argv.index("--shard"); at, of = map(int, sys.argv[i + 1].split("/")); del sys.argv[i:i + 2]
     if not 1 <= at <= of: sys.exit("--shard is like 2/6")
@@ -576,6 +577,7 @@ class Car:
     # seen in a car: a phone that had less than needs_ms between two sessions takes part in everything, and never sends a picture. once_more: see begins_again()
     needs_ms, ended, pauses, once_more = 3000, 0, [], []
     pended, wiped, crossing, pending = False, [], 0, False
+    PHONE_SAYS, eager, took_at = 0xC9134, [], []                    # a 3.0's: the phone's last word of who has the screen, 1: it has it itself. eager: so many ms after each permission it takes the screen by itself; took_at: when it did, and who was noted as the owner
     UNIT, OURS = (748, 480, 134, 86, 8, 60), (748, 856, 134, 153, 8, RATE)
     writable = STORY != "refused"
     mem, lives, written, says, asked_menu, asked_phone, fingers, sent, lost = bytearray(HIGH), True, [], [], [], [], [], [], 0
@@ -695,6 +697,7 @@ class Car:
         c = Car
         if not c.phone(): return
         c.put(c.INPUT + 0x40, 1)
+        if OLD: c.put(c.PHONE_SAYS, 2)
         if c.get(c.SCREEN + 0x1C) in (3, 4): c.put(c.SCREEN + 0x1C, 0)
     def unplug(): Car.session(0, 0); OLD and Car.put(Car.CLIENT + Car.AT_TOLD, 0); Car.put(Car.SESSION, 1); Car.put(Car.SCREEN + 0x1C, 0); Car.stop()
     def phone(): return Car.get(Car.SESSION) in (3, 4)
@@ -763,17 +766,27 @@ class Car:
         if v != 3 or not c.mem[Car.STREAM]: c.mem[Car.ASK_NOT] = 0
 
     taken, between = 0, []                                                    # between: what the car does just before the app writes its word back
-    def car_takes(owner): Car.taken += 1; Car.put(Car.SCREEN + 0x1C, owner); Car.stop()
+    def car_takes(owner):
+        if OLD and not owner and Car.get(Car.SCREEN + 0x1C) in (2, 3) and Car.eager: soon_done.append((now + Car.eager.pop(0), lambda: Car.event(Car.phone_took)))
+        if OLD: Car.put(Car.PHONE_SAYS, 2)
+        Car.taken += 1; Car.put(Car.SCREEN + 0x1C, owner); Car.stop()
 
-    def phone_takes():
+    def phone_took():
+        """seen in a car by mazzarin: it may take the screen, and does so by itself. DiPO.exe passes over that while the screen is noted as lent, but the phone sends its picture"""
+        c = Car
+        if not c.phone() or c.never: return
+        c.took_at.append((now, c.get(c.SCREEN + 0x1C))); c.phone_takes(True)      # asked_menu then tells that the car's own page would come
+
+    def phone_takes(by_itself=False):
         """notifyModesChanged: the phone has the screen"""
         c = Car
         if not c.phone(): return
         if c.never:                                                 # seen in a car: the phone says that the car has it
             if c.get(c.SCREEN + 0x1C) in (2, 3): c.put(c.SCREEN + 0x1C, 0); c.put(c.SCREEN + 8, 3, 500, 0, 0, 500)
             return
-        if OLD and c.get(c.SCREEN + 0x1C) == 1: return              # lent: that is only noted down in the log
-        if c.get(c.SCREEN + 0x1C) in (0, 1): c.asked_menu.append(True); c.put(c.SCREEN + 0x1C, 3)      # the menu would switch to the unit's own CarPlay view
+        if OLD and not by_itself and c.get(c.SCREEN + 0x1C) == 1 and c.get(c.STATUS) != c.OTHER: return      # lent: that is only noted down in the log. If the menu has not said so it is the app's note, and the phone knows nothing of it
+        if OLD: c.put(c.PHONE_SAYS, 1)
+        if c.get(c.SCREEN + 0x1C) in ((0,) if OLD else (0, 1)): c.asked_menu.append(True); c.put(c.SCREEN + 0x1C, 3)      # the menu would switch to the unit's own CarPlay view
         if not c.phone_sends or c.stream: return
         c.stream, c.mem[Car.STREAM], c.player = True, 1, "waits"
         assert not u32(c.DATA + 20), "the player would end at once: the last one's stop is still set"
@@ -3221,6 +3234,125 @@ def saysno():
         said(v)
         if v == 3 and Car.said is answered: Car.said = said; Car.put(Car.SCREEN + 0x1C, 0); Car.put(Car.SCREEN + 8, 3, 500, 0, 0, 500)
     Car.said = answered; press(2, 1); check("it is asked again and shown, and the screen is not taken for lent", until(lambda: props["live"] == 2, 5000) and props["lent"] == 0, props)
+
+
+kept_off = lambda: Car.get(Car.SCREEN + 0x1C) == 1 and Car.get(Car.STATUS) == Car.OTHER      # the screen is noted as lent, though the menu has said nothing of the kind
+lent_for = lambda word: Car.get(Car.SCREEN + 0x1C) == 1 and Car.get(Car.STATUS) in (word, 3) and not Car.stream and Plane.place is None
+back_now = lambda ms=9000: until(lambda: now_is("size", "live", "pictureHeight") == (2, 2, 856), ms) and not Car.asked_menu
+
+
+def all_noted():
+    check("then the screen is noted as the phone's, and the menu's word as before", Car.get(Car.SCREEN + 0x1C) == 3 and Car.get(Car.STATUS) == Car.OTHER, (Car.get(Car.SCREEN + 0x1C), Car.get(Car.STATUS)))
+    advance(300); check("touches arrive", tap(), Car.touches)
+
+
+def ends_well(): end_it(); check("the page is ended: the screen is the car's", "exit 0" in the_log() and Car.get(Car.SCREEN + 0x1C) == 0 and Car.get(Car.STATUS) == Car.OTHER and u32(Car.QUEUE + 16) == 0, (Car.get(Car.SCREEN + 0x1C), Car.get(Car.STATUS), the_log()[-300:]))
+
+
+def takes_itself(*ms): connected(); Car.eager = list(ms); press(2, 1)
+
+
+def takes():
+    """seen in a car, with an iPhone that was new to it: it took the screen 0.1 s after it had been allowed to, and the car's own page came"""
+    takes_itself(110); check("this app stays, and the picture comes at the first go", back_now(), (Car.asked_menu, Car.took_at, props))
+    check("it had taken it by itself, while the screen was noted as lent, and was not asked", Car.took_at and Car.took_at[-1][1] == 1 and not Car.asked_phone and "has taken the screen by itself" in the_log(), (Car.took_at, Car.asked_phone)); all_noted(); ends_well()
+
+
+def takescamera(word=0):
+    """the camera or a call comes in that half second"""
+    takes_itself(); check("the screen is noted as lent until the phone is asked", until(kept_off, 9000), Car.get(Car.SCREEN + 0x1C)); advance(60); Car.menu(word); advance(1500)
+    check("then it is the car's: nothing is asked", lent_for(word) and not Car.asked_phone, (Car.get(Car.SCREEN + 0x1C), Car.get(Car.STATUS), Car.asked_phone)); advance(5000); check("and it stays so", lent_for(word) and not Car.asked_phone, Car.asked_phone)
+    Car.menu(Car.OTHER); check("CarPlay comes afterwards", back_now(), (props, Car.asked_menu)); ends_well()
+
+
+def takescall(): takescamera(1)
+
+
+def takesmenu():
+    """the driver opens the car's own CarPlay page in that half second"""
+    takes_itself(); check("it waits", until(kept_off, 9000)); advance(60); Car.menu(3); advance(40)
+    check("that counts: the screen is not noted as lent any more", Car.get(Car.SCREEN + 0x1C) != 1 and Car.get(Car.STATUS) == 3, (Car.get(Car.SCREEN + 0x1C), Car.get(Car.STATUS))); advance(700); check("nor later", Car.get(Car.SCREEN + 0x1C) != 1, Car.get(Car.SCREEN + 0x1C))
+
+
+def takesend():
+    """the app is closed in that half second"""
+    takes_itself(); check("it waits", until(kept_off, 9000)); advance(60); ends_well()
+
+
+def takesnew():
+    """the iPhone begins a further session in that half second, which may never take the screen"""
+    takes_itself(); check("it waits", until(kept_off, 9000)); advance(60); Car.tell(); check("it is allowed once more, and shown at the first go", back_now() and "says no" not in the_log(), props); advance(1000); ends_well()
+
+
+def takeslate():
+    """it does so just after it has been asked: as ever"""
+    takes_itself(560); check("the picture comes", back_now() and len(Car.asked_phone) == 1, (Car.asked_menu, Car.asked_phone, props)); advance(1000); ends_well()
+
+
+def says_no(yes_after=None, then=lambda: None):
+    """an iPhone that says no when it is asked for the first time. yes_after: so many ms later it takes the screen by itself. Returns when it has said no: []: not yet"""
+    said_no, answers = [], Car.phone_takes
+
+    def answer(by_itself=False):
+        if said_no or by_itself: return answers(by_itself)
+        said_no.append(now); Car.put(Car.PHONE_SAYS, 2)
+        if Car.get(Car.SCREEN + 0x1C) in (2, 3): Car.put(Car.SCREEN + 0x1C, 0)      # DiPO.exe notes the car as the owner; what the phone may do stays as it was
+        if yes_after is not None: soon_done.append((now + yes_after, lambda: Car.event(Car.phone_took)))
+        then()
+    connected(); Car.phone_takes = answer; press(2, 1)
+    return said_no
+
+
+def noyes(ms=40):
+    """seen in a car, with an iPhone that had only been there for a second: it said no 453 ms after it had been asked, and took the screen 40 ms later. The car's own page came, and the app ended"""
+    said_no = says_no(ms); check("this app stays, and the picture comes", back_now() and len(said_no) == 1, (Car.asked_menu, Car.took_at, props))
+    check("the screen was noted as lent when it took it, and it was not asked again", Car.took_at[-1][1] == 1 and len(Car.asked_phone) == 1 and "the iPhone says no" in the_log() and "has taken the screen by itself" in the_log(), (Car.took_at, Car.asked_phone)); all_noted(); ends_well()
+
+
+def noyessoon(): noyes(12)
+def noyeslate(): noyes(440)
+
+
+def noyesnever():
+    """it says no, and nothing more"""
+    said_no = says_no(); check("the picture comes", back_now() and len(Car.asked_phone) == 2, (Car.asked_menu, Car.asked_phone, props)); check("it was asked again half a second after the no", 480 <= Car.asked_phone[1] - said_no[0] <= 700, (Car.asked_phone, said_no)); ends_well()
+
+
+def noyesafter():
+    """its yes comes once it has been asked again"""
+    says_no(600); check("the picture comes", back_now(), (Car.asked_menu, Car.took_at, props)); advance(1000); ends_well()
+
+
+def noyescamera(word=0):
+    """the camera or a call comes in the half second after the no"""
+    said_no = says_no(); check("the screen is noted as lent", until(lambda: said_no and kept_off(), 9000)); advance(60); Car.menu(word); advance(1500)
+    check("then it is the car's: nothing is asked", lent_for(word) and len(Car.asked_phone) == 1, (Car.get(Car.SCREEN + 0x1C), Car.get(Car.STATUS), Car.asked_phone)); advance(5000); check("and it stays so", lent_for(word) and len(Car.asked_phone) == 1, Car.asked_phone)
+    Car.menu(Car.OTHER); check("CarPlay comes afterwards", back_now(), (props, Car.asked_menu)); ends_well()
+
+
+def noyescall(): noyescamera(1)
+
+
+def noyesmenu():
+    """the driver opens the car's own CarPlay page then"""
+    said_no = says_no(); check("it waits", until(lambda: said_no and kept_off(), 9000)); advance(60); Car.menu(3); advance(40)
+    check("that counts: the screen is not noted as lent any more", Car.get(Car.SCREEN + 0x1C) != 1 and Car.get(Car.STATUS) == 3, (Car.get(Car.SCREEN + 0x1C), Car.get(Car.STATUS))); advance(700); check("nor later", Car.get(Car.SCREEN + 0x1C) != 1, Car.get(Car.SCREEN + 0x1C))
+
+
+def noyesend():
+    """the app is closed then"""
+    said_no = says_no(); check("it waits", until(lambda: said_no and kept_off(), 9000)); advance(60); ends_well()
+
+
+def noyescovered():
+    """the display goes to something else when it says no, and the menu says nothing of it"""
+    said_no = says_no(then=lambda: setattr(Plane, "covered", True)); check("it has said no", until(lambda: said_no, 9000)); advance(4000); check("it is not asked meanwhile", len(Car.asked_phone) == 1, Car.asked_phone)
+    Plane.covered = False; check("CarPlay comes when it is over", back_now(), (props, Car.asked_menu)); ends_well()
+
+
+def noyesnew():
+    """a further session begins then, which may never take it: it is allowed once more"""
+    said_no = says_no(); check("it waits", until(lambda: said_no and kept_off(), 9000)); advance(60); Car.tell(); check("the picture comes", back_now(), (props, Car.asked_menu)); advance(1000); ends_well()
 
 
 def reverse_left():

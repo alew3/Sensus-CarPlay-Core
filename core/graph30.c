@@ -333,7 +333,7 @@ static int factory_stop(void)
 }
 
 /* ---- a picture from the phone. It is also the sample the decoder gets, so it is copied once ---- */
-typedef struct frame { void **vt; volatile int refs; struct frame *next; u32 n, no; u8 key, first, more; u8 d[]; } frame;
+typedef struct frame { void **vt; volatile int refs; struct frame *next; u32 n, no, came, due; u8 key, first, more; u8 d[]; } frame;
 static void *frame_vt[19];
 static frame *head, *tail;
 static volatile u32 count, bytes, whole;               /* whole: count without later parts */
@@ -430,6 +430,9 @@ static int size_of(const u8 *p, u32 n, u32 *w, u32 *h, u32 *refs)
 }
 static int other_size(void) { return cfg_w && (cfg_w != (u32)((due_w + 15) & ~15) || cfg_h != (u32)((due_h + 15) & ~15)); }
 
+static u32 came_at, due_at;                            /* of what is given next, see graph30_times() */
+void graph30_times(unsigned came, unsigned due) { came_at = came; due_at = due; }
+
 /* The decoder gets each piece with its length in front, and the stream's settings inside every whole picture. */
 void graph30_give(const u8 *p, u32 n)
 {
@@ -463,7 +466,7 @@ void graph30_give(const u8 *p, u32 n)
   else if (need_key) return;
   if (total > (u32)(due_w * due_h * 3)) { I.odd++; need_key = 1; return; }     /* more than the decoder was promised */
   if (!(x = ihu_alloc(sizeof *x + total))) { need_key = 1; I.overflow++; return; }
-  x->vt = frame_vt; x->refs = 1; x->n = total; x->key = (u8)(idr && !more); x->more = (u8)more;
+  x->vt = frame_vt; x->refs = 1; x->came = came_at; x->due = due_at; x->n = total; x->key = (u8)(idr && !more); x->more = (u8)more;
   u8 *o = x->d;
 #define PUT(a, m) do { o[0] = (u8)((m) >> 24); o[1] = (u8)((m) >> 16); o[2] = (u8)((m) >> 8); o[3] = (u8)(m); memcpy(o + 4, a, m); o += 4 + (m); } while (0)
   if (idr && !more && !had_s) PUT(sps, nsps);
@@ -591,14 +594,15 @@ OURS hr m_wants(void *s, void *a) { (void)s; return M(mid.to_mem, 5, void *)(mid
 /* ---- drawing on a thread of its own: by mazzarin, for Mjolnir (https://github.com/mazzarin/sensus-apps) ----
  * As the unit joins them, the decoder's thread gives each picture to the renderer itself and waits until it is on the screen. The renderer needs about 13 ms for one and
  * then waits for the next refresh, the decoder needs about 8 (both from logs of a car): together never less than two refreshes, so 30 pictures a second at most.
- * Here the picture is only laid down for drawer(), and the decoder goes on. One waits at most: a newer one takes its place, so nothing piles up. Seen in a car with Mjolnir: up to
- * 35 were shown in a second, but only about 30 of 51 to 59 while something was scrolled, nearly each for two refreshes. What the second one is needed for is NOT known.
- * What is laid down is a sample with an address in the decoder's own memory. The sample is kept (the decoder has four of them, and two are needed here); what lies at that
+ * Here the picture is only laid down for drawer(), and the decoder goes on. Two wait at most (see next_picture()): a newer one takes the place of the oldest, so nothing piles up. Seen in a car with Mjolnir: up to
+ * 35 were shown in a second, but only about 30 of 51 to 59 while something was scrolled, nearly each for two refreshes. The second one is for the renderer's own copy, which takes some 15 ms (Mjolnir 0.1.22).
+ * What is laid down is a sample with an address in the decoder's own memory. The sample is kept (the decoder has four of them, and three are needed here); what lies at that
  * address stays as long as later pictures build on it. So this is only done if the stream says that LEAST_REFS or more are kept (an iPhone says 4) and that each one is
  * needed. Otherwise the decoder waits as before, and so it does with the first one: that may carry a new type, which the renderer has to see. */
 enum { LEAST_REFS = 3, DRAW_PRIORITY = 249 };
 static volatile int inside;                            /* somebody is in the filters with a picture, or holds one of the decoder's samples */
-static void *volatile waiting;                         /* the picture that is drawn next, a sample of the decoder's; 0: none */
+static void *volatile waiting;                         /* the newest picture that is not drawn yet, a sample of the decoder's; 0: none */
+static void *volatile older;                           /* the one before it. Not kept for WAY_NEWEST */
 static volatile int drawing;                           /* drawer() has a picture, or is just taking it */
 static volatile u32 draw_run;                          /* the thread that this is not the number of ends */
 static volatile int apart;                             /* 1: drawer() is there */
@@ -607,6 +611,17 @@ static HANDLE draw_go, draw_thread;
 volatile int graph30_own_drawing = 1;
 static hr (*co_init)(void *, u32);
 static void (*co_end)(void);
+
+/* A sample has no number of its own. Written by the decoder's thread while nobody else knows the sample, read by the one that draws. */
+static struct { void *volatile sample; volatile u32 no; } number[8];
+static u32 number_of(void *sample) { for (int i = 0; i < 8; i++) if (number[i].sample == sample) return number[i].no; return 0; }
+static void number_is(void *sample, u32 no)
+{
+  int free = 0;
+  for (int i = 7; i >= 0; i--) if (!number[i].sample) free = i;
+  for (int i = 0; i < 8; i++) if (number[i].sample == sample) free = i;
+  number[free].no = no; FENCE(); number[free].sample = sample;
+}
 
 /* Far behind, as after a slow opening, while the decoder has to wait for the renderer: only some pictures are drawn, so that it catches up. Not none: carplay.c and
  * watch() would take that for a decoder that gives nothing. */
@@ -617,17 +632,36 @@ static int in_turn(void) { return !apart || loose || cfg_refs < LEAST_REFS; }
 int graph30_apart(void) { return apart && laid; }
 int graph30_in_turn(void) { return gate && state == G30_PICTURE && current() && in_turn(); }
 
-static hr draw(void *sample)                           /* by one thread at a time */
+/* When the last one was seen. If the renderer draws it is when it had taken that one: the one before is on the screen then, and this one follows with the next swap */
+static volatile u32 shown_at;
+static void seen(u32 no, u32 now) { trace(PATH_SEEN); shown_at = now; ways_seen(no - 1, now); }
+static void *renderer(void);
+static int on_way;                                     /* drawer() only: a picture went into the display directly and is not seen yet, */
+static u32 direct_no;                                  /* this one */
+static int readable(const u8 *p, u32 n)                /* all of it; 0 if it is not known */
 {
-  int moved = P.from != 0;
+  static int (*is_bad)(const void *, u32);
+  if (!is_bad) is_bad = named("IsBadReadPtr");
+  return is_bad && !is_bad(p, n);
+}
+static int plane_is_ours(int closely) { return gate && display == UP && state == G30_PICTURE && (!closely || plane_mode() == PLANE_MODE); }      /* hide() ends `gate` before it touches the display */
+static hr draw(void *sample, int newer)                /* by one thread at a time. newer: there is a newer one */
+{
+  int moved = P.from != 0, may = graph30_apart() && !in_turn() && plane_is_ours(0);      /* may: drawer() is here, and the plane is on */
   u8 *d = 0;
-  if (moved && (I.bytes != 4 || M(sample, 3, u8 **)(sample, &d) < 0 || !d || ((u32)d & 3))) { fail("the decoder's picture is not an address", 0); return 0; }
+  if ((moved || (may && direct_state >= DIRECT_SOON && I.bytes == 4)) && (I.bytes != 4 || M(sample, 3, u8 **)(sample, &d) < 0 || !d || ((u32)d & 3))) {
+    if (moved) { fail("the decoder's picture is not an address", 0); return 0; }
+    d = 0;
+  }
   if (moved) *(u32 *)d += (u32)P.from;
-  trace(PATH_DRAW);
+  trace(newer ? PATH_DRAW_OLDER : PATH_DRAW);
   drawn_since = now_not_0();
-  hr r = M(mid.to_mem, 6, void *)(mid.to_mem, sample);
+  int direct = may && d ? direct_draw(renderer(), *(u32 *)d, plane_is_ours) : 0;
+  hr r = direct ? 0 : M(mid.to_mem, 6, void *)(mid.to_mem, sample);
   drawn_since = 0;
-  if (!r) trace(PATH_SEEN);
+  if (direct < 0) { if (moved) *(u32 *)d -= (u32)P.from; return 0; }
+  if (direct) { on_way = 1; direct_no = number_of(sample); } else if (!r) seen(number_of(sample), GetTickCount());
+  if (!r && !direct && may && d) direct_check(renderer(), *(u32 *)d, readable, plane_is_ours);
   if (moved) *(u32 *)d -= (u32)P.from;
   if (!r) { if (!I.drawn++) LOG("[graph] the renderer has taken the first picture"); I.fails = 0; if (gate && state == G30_READY) state = G30_PICTURE; }
   else { if (!I.fails) LOGE("[graph] the renderer refuses a picture: %x", (unsigned)r); if (ADD(I.fails, 1) >= 30) fail("the renderer does not take the pictures", r); }
@@ -636,28 +670,63 @@ static hr draw(void *sample)                           /* by one thread at a tim
 static void drop_waiting(void)                         /* any thread */
 {
   ADD(inside, 1);
-  void *x = SWAP(waiting, 0);
+  void *x = SWAP(waiting, 0), *y = SWAP(older, 0);
   if (x) M(x, 2)(x);
+  if (y) M(y, 2)(y);
   ADD(inside, -1);
+}
+/* ---- which one is next, and when: see WAY_ in internal.h ----
+ * SECOND and ORDER need one more of the decoder's four samples: one is drawn, two wait, and the fourth is free for the next picture, once the renderer has let go the one before. What lies in the
+ * older one's memory stays only if the stream keeps one picture more than otherwise. It is the first half of a draw alone that reads it.
+ * SECOND: a single one waits for a while after the last one, so that it is not seen at the very next refresh, unless another one comes. ORDER does that only with a map, where some 30 a second come,
+ * 15 or 50 ms apart. direct.c knows how long; for the renderer it is SECOND_MS: so long after the last one a draw can still begin and be seen after two refreshes, 33 ms. */
+enum { SECOND_MS = 27 };
+static u32 drawn_no;                                   /* the last one that drawer() took */
+static int further(void) { int w = ways_now(); return w == WAY_NEWEST || cfg_refs <= LEAST_REFS || loose ? 0 : w == WAY_SECOND ? 2 : 1; }      /* so many after the last one is the next one; 0: the newest */
+static void skip_one(void *x) { if (x) { trace(PATH_SKIPPED); M(x, 2)(x); } }
+/* 0: none is there, or, with *wait, not yet. Whatever comes out belongs to the caller. *newer: a newer one is left */
+static void *next_picture(int *wait, int *newer)
+{
+  u32 now = GetTickCount(), rest = direct_rest();
+  int by = further();
+  *wait = *newer = 0;
+  if (by) {
+    void *o = older, *w = waiting;                     /* only their numbers are looked at: they are not ours yet */
+    if (o && (int)(number_of(o) - drawn_no) >= by) {
+      o = SWAP(older, 0);
+      if (o && (int)(number_of(o) - drawn_no) > 0) { *newer = waiting != 0; return o; }
+      skip_one(o);
+    } else if (w && (int)(number_of(w) - drawn_no) == 1 && (by == 2 || !ways_many(now)) && now - shown_at < (rest ? rest : SECOND_MS)) { *wait = 1; return 0; }
+  }
+  void *x = SWAP(waiting, 0);
+  skip_one(SWAP(older, 0));
+  return x;
 }
 static DWORD drawer(void *number)
 {
   u32 mine = (u32)number;
   int has_com = co_init(0, 0) >= 0;                      /* the decoder's own thread, which gave the pictures to the renderer so far, has it too */
+  direct_begin();
   while (mine == draw_run) {
     ADD(inside, 1); ADD(drawing, 1);                   /* before it takes the picture: whoever sees neither of them finds none that is on its way */
-    void *x = SWAP(waiting, 0);
-    if (x && gate && mine == draw_run) draw(x);
+    int wait, newer;
+    void *x = next_picture(&wait, &newer);
+    int none = !x;
+    on_way = 0;
+    if (x && gate && mine == draw_run) { drawn_no = number_of(x); draw(x, newer); }
     if (x) M(x, 2)(x);
+    if (on_way) { u32 at = direct_seen(plane_is_ours); if (at) seen(direct_no, at); }      /* the decoder has its sample back meanwhile */
     ADD(drawing, -1); ADD(inside, -1);
-    if (!x) WaitForSingleObject(draw_go, 100);
+    if (wait) Sleep(1); else if (none) WaitForSingleObject(draw_go, 100);
   }
+  direct_end();
   if (has_com) co_end();
   return 0;
 }
 static void drawer_start(void)                         /* graph thread, before the filters run */
 {
   apart = 0;
+  drawn_no = 0;
   if (!graph30_own_drawing) { LOG("[graph] the decoder draws its pictures itself, one after the other"); return; }
   if (!draw_go) draw_go = CreateEventW(0, 0, 0, 0);
   if (draw_go) draw_thread = thread_start("drawing", drawer, (void *)ADD(draw_run, 1), 128 * 1024, DRAW_PRIORITY);
@@ -669,7 +738,8 @@ static void lay_down(void *sample, int wait)
   M(sample, 1)(sample);
   laid = 1;
   void *old = SWAP(waiting, sample);
-  if (old) { trace(PATH_SKIPPED); M(old, 2)(old); }
+  if (old && further()) old = SWAP(older, old);
+  skip_one(old);
   SetEvent(draw_go);
   while (wait && gate && (waiting || (FENCE(), drawing))) Sleep(1);      /* in this order, the other way round than drawer() */
 }
@@ -686,11 +756,12 @@ static hr give_on(void *sample)
   if (!sample) return E_PTR;
   trace(PATH_OUT);
   I.decoded++;
+  number_is(sample, ways_out(GetTickCount()) + 1);     /* from 1 on: 0 is none */
   if (!I.bytes) { I.bytes = (u32)M(sample, 11)(sample); LOG("[graph] the first picture has come out of the decoder: it holds %u bytes", I.bytes); }
   if (!gate) return 0;
   int wait = in_turn();
   if (wait && skipped()) return 0;
-  if (!apart) return draw(sample);
+  if (!apart) return draw(sample, 0);
   lay_down(sample, wait || I.decoded == 1);            /* what the renderer says about it is counted in draw(); the decoder would end for good if it heard of it */
   return 0;
 }
@@ -711,6 +782,7 @@ static void tables(void)
 /* ---- joining and letting go, on the graph thread ---- */
 static hr (*co_make)(const guid *, void *, u32, const guid *, void *);
 static struct { int com; HANDLE dll[2]; void *graph, *dec, *ren, *din, *dout, *rin, *dmem; } G;
+static void *renderer(void) { return G.ren; }
 
 /* as it is registered; otherwise straight from the unit's own file, and nothing is written in the registry */
 static int make(const guid *c, const wchar_t *file, int i, void **out)
@@ -1029,8 +1101,11 @@ static DWORD run(void *unused)
     if (fresh && !x->key) { drop(x); need_key = 1; continue; }
     x->first = (u8)fresh; fresh = 0;
     if (!I.fed) STEP("the first picture goes into the decoder: %u bytes", x->n);
+    if (!x->more) ways_in(x->came, x->due);
     trace(PATH_IN);
     enter(); hr r = M(G.dmem, 6, void *)(G.dmem, x); leave();
+    trace(PATH_BACK);
+    if (r && !x->more) ways_refused();
     drop(x); I.fed++;
     if (r) bad++; else bad = 0;
     if (r && bad == 1) LOGE("[graph] the decoder refuses a picture: %x", (unsigned)r);
@@ -1091,6 +1166,7 @@ int graph30_open(int w, int h, int from, int wide, int pw, int ph)
   P.told = w == ODD_WIDTH && !tell_true ? TOLD_WIDTH : w;
   shape(wide);
   memset(&I, 0, sizeof I);
+  memset((void *)number, 0, sizeof number); ways_anew();
   tables();
   gate = quit = 0; filters = JOINED; busy = drawn_since = 0; waits = NOBODY; key_since = key_asked = key_asks = 0;
   if (!take(qm, 100)) { fail("the queue is held", 0); ReleaseMutex(cm); return 0; }

@@ -124,6 +124,11 @@ in that time, it is an adapter. If the car's own page is opened in that time, th
 after the car has taken the screen: until then `note_wait()` holds the same note, and if an adapter is quicker, the core goes on with its stream. An iPhone that has waited to be asked is left out of all this.
 Nor is any of it done when the car's own page was the last one to show CarPlay: there an adapter does as it does in a car without this app.
 
+**On an IHU 3.0 the iPhone may take the screen without being asked**: as soon as the car lets it, or right after it has said no. If the car is noted as the owner at that moment, `DiPO.exe` has the menu switch to the
+car's own CarPlay page, and the app ends. mazzarin saw both in a car: 0.3 s after the permission, and 40 ms after a no. But `DiPO.exe` passes over what the iPhone says of the screen while that is noted as lent.
+So `phone_took_it()` in [core/car30.c](../core/car30.c) notes it as lent for half a second, and looks whether the iPhone has taken it (`0xC9134`). If it has, it is not asked any more. If the camera or a call comes in that time,
+the note is right already.
+
 ## 3. The ring
 
 A record is its length, its data, and zeros up to a multiple of 4. Each picture is two records: 8 bytes of time, then H.264 in which each
@@ -350,15 +355,31 @@ and that each one is needed. mazzarin worked this out for [Mjolnir](https://gith
 | 30, with the thread | 25 came, and all were shown |
 | 60, a map that moves | 31 to 36 came, and all were shown |
 
-Why no more than about 30 are shown while something is scrolled is not known. Waiting a little before each picture did not help.
+The renderer takes some 5 ms to convert a picture, and a thread of its own some 15 to copy it into the display: together more than one refresh, so nearly each picture stays for two.
+
+**Even steps.** With 60 coming and 30 shown, the newest picture is one or two or three further than the last one, and the movement jerks although as many are shown as ever. In mazzarin's car 38 to 75 of 100 steps
+were more than 8 ms too short or too long; with each second picture 14 to 23. So the thread takes the second one after the last ([core/ways.c](../core/ways.c), `WAY_SECOND`): two pictures wait at most, and a single one
+waits a moment for the next. With a map that moves, some 30 come in a second, and each one is shown. This needs one picture more in the decoder's memory, so only if the stream keeps four. If the pictures
+pile up in front of the decoder, that run shows the newest one again.
+
+**Straight into the display.** The renderer's two steps are the same call to the unit's scaler, with an order of 41 words. So [core/direct.c](../core/direct.c) lets the first step write into the display's hidden
+buffer at once, and asks for the swap itself. In mazzarin's car that took 5 ms a picture, 50 to 55 a second were shown, and 92 to 94 of 100 stayed for one refresh. There is time for each picture then, so each one is
+shown (`WAY_ORDER`). Nothing in the renderer is changed, and it goes on alone wherever something is not as expected:
+
+* only with the renderer that mazzarin has read (its table of functions is compared), and only while it draws in the way that is known;
+* the first picture is drawn in both ways and compared, before anything of it is seen;
+* right before each swap the core looks whether the video plane is still its own, because of the camera.
+
+It is tried only after the thread that draws has gone well once, so from the next start or connection on. If the pictures pile up, this goes first, then each second picture, and the thread last.
+There is no switch for it. The `[direct]` lines in the log say what it does.
 
 **It is tried first, and given up if it does not go well** ([core/plane.c](../core/plane.c)). `data\draw-try` is there until it has gone well for 20 seconds, once. If a start finds it, that run does without, and after the
 second time all later ones do (`data\draw-old`). It is also given up if the filters fail in that time, if the pictures pile up in front of the decoder for 10 seconds, or if the decoder has to wait for each
-picture. Then the iPhone is asked for 30 from its next connection on, and the decoder draws as before. **The code in this core has only been tested on a PC.**
+picture. Then the iPhone is asked for 30 from its next connection on, and the decoder draws as before. The way straight into the display has the same marks with `direct-`; without it the iPhone is still asked for 60. **The code in this core has only been tested on a PC.**
 
 An iPhone that was told 30 by an earlier version keeps that until it is connected again.
 
-**What to look at in a log.** [core/trace.c](../core/trace.c) keeps the way of each picture in memory: come, into the decoder, out of it, begun to be drawn, on the screen. The roughest and the smoothest four
+**What to look at in a log.** [core/trace.c](../core/trace.c) keeps the way of each picture in memory: come, into the decoder, out of it, begun to be drawn, on the screen; and `[ways]` says each half minute how far the movement was off. The roughest and the smoothest four
 seconds in which something was scrolled go into the log as `[path]`, once nothing moves any more, 20 pairs at most. There are only times in it, no pictures and no places of touches. `python tests/path.py LOG` reads them, and
 those of Mjolnir too: so the two apps can be compared in the same car.
 

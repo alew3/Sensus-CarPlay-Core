@@ -11,6 +11,7 @@ enum { G30_NONE, G30_OPENING, G30_READY, G30_PICTURE, G30_FAILED, G30_HUNG };   
 int graph30_open(int w, int h, int from, int wide, int pw, int ph);
 void graph30_expect(int w, int h);                      /* a stream of this size comes, and goes into the queue from now on; the filters may be opened later, or still be in use for the last one. w 0: none comes */
 void graph30_give(const unsigned char *p, unsigned n);  /* the stream's settings, or a picture, with start codes. Copies; never waits for the filters */
+void graph30_times(unsigned came, unsigned due);        /* right before graph30_give, by the same thread: when that picture came, and when it is to be seen (the same: not known) */
 int graph30_close(void);                               /* the picture away, the display as it was, the filters let go. 0: one of them hangs */
 int graph30_held(void);                                /* 1: some program has the unit's decoder open, or has left its events behind */
 int graph30_state(void);
