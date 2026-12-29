@@ -18,7 +18,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 
 STORIES = ["show", "small", "menu", "jam", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again", "tile", "smalltile", "rival", "connecting", "wrongplaces", "show_new", "menu_new", "leave_new", "tile_new", "other_new", "connecting_new", "wrongplaces_new",
-           "map", "mapchip", "mapkeys", "mapslow", "mapother", "map_new", "mapdown", "maptries", "mapback", "mapwrong", "mapdeaf", "maptaken", "share", "shareknown", "shareother", "sharedown", "sharetwice", "early4", "direct", "directother", "directfew", "directstart", "sorting", "reverse", "reverse_call", "reverse_dark", "reverse_short", "reverse_end", "reverse_new", "lateword", "replug", "sametime", "lateend", "twice", "twice_word", "queuelock"]
+           "map", "mapchip", "mapkeys", "mapslow", "mapother", "map_new", "mapdown", "mapkill", "mapleft", "maptries", "mapback", "mapwrong", "mapdeaf", "maptaken", "share", "shareknown", "shareother", "sharedown", "sharetwice", "early4", "direct", "directother", "directfew", "directstart", "sorting", "reverse", "reverse_call", "reverse_dark", "reverse_short", "reverse_end", "reverse_new", "lateword", "replug", "sametime", "lateend", "twice", "twice_word", "queuelock"]
 STORIES += [s + "_30" for s in ("plane", "small", "menu", "jam", "playerless", "lateend", "silent", "nothing", "gone", "stale", "other", "wrongplaces", "closed", "refused", "back", "busy", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again",
                                 "rival", "connecting", "nextphone", "away", "strange", "handed", "nolist", "toolate", "slow", "race", "race2", "covered", "coveredlong", "camerastream", "camerarace", "cameratwice", "camerafirst", "reverse", "reverse_call", "reverse_short", "reverse_end", "reverse_late", "reverse_twice", "reverse_left", "reverse_cross", "reverse_pending", "owner2", "reverse_gap", "reverse_jam", "reverse_popup", "camerahomesees", "camerahome", "camerahomeback", "camerahomecall", "camerahomeend", "camerahomeother", "camerahomeunplug", "saysno", "notjoined", "nokey", "opening", "twice", "notmade", "queuelock",
                                 "rejoin", "rejoinpause", "rejoinsilent", "rejoinmutekept", "rejoinagain", "rejoinagain2", "rejoinagain3", "rejoinagain4", "rejoinagain5", "rejoinagain6", "rejoinagain7", "rejoincall", "rejoinlost", "rejoinself", "rejoinpulled", "rejoinend", "rejoinyank", "rejoinlate", "rejoinjam", "rejointired", "rejoinmark", "rejoinmend", "rejoinmend2", "stillfull", "notfull", "beginjam", "beginlost", "crossed", "rejoincamera", "rejoinpending", "rejoincovered", "rejoinring", "rejoinonce", "rejoinoff", "rejoinother", "otherphone", "rejoinendjam",
@@ -2030,6 +2030,27 @@ def mapother():
 def mapdown():
     [put(HOME + "data\\" + f) for f in ("dim-60", "map-try", "map-try-2")]; Dim.begin(); start(); place(4); Dim.server(); advance(1500)
     check("the unit went down twice as the iPhone connected: the map is left off", now_is("dim") == (-1,) and Dim.room_at == Dim.ROOM and not os.path.exists(real(HOME + "data\\dim-60")), props)
+
+
+def led_aside():
+    """an earlier start was ended by force with the map on show: the driver display still has its last picture"""
+    at, room = Dim.PIECE + 0x800000, 640 * 480 * 4
+    put(HOME + "data\\dim-30"); Dim.begin(); w32(Dim.DU + 0x220, at, at); w32(at + 2 * room, 0x4E4F5445, *Dim.CAR, Dim.CAR[0] ^ Dim.CAR[1])
+
+
+def mapkill():
+    led_aside(); start(); place(4); advance(3000)
+    check("the next start gives the driver display back at once, before any iPhone has come", (u32(Dim.DU + 0x220), u32(Dim.DU + 0x224)) == Dim.CAR, hex(Dim.shown()))
+
+
+def mapleft():
+    """the same, but the car hides the layer at first, and shows it again only as the display's own thread is at work for the new map"""
+    led_aside(); w32(Dim.DU + 0x11024, 0); start(); place(4); Dim.server(); advance(1500)
+    check("it is tried again quietly", the_log().count("libomxr_core.dll") <= 1, the_log().count("libomxr_core.dll"))
+    Dim.connect(); Car.connect(); advance(1200); live()
+    n = the_log().count("[screen] output 0:"); until(lambda: the_log().count("[screen] output 0:") > n, 15000); w32(Dim.DU + 0x11024, 0x20); advance(2500)
+    check("given back once, and then the new map is on show", the_log().count("given back to") == 1 and Dim.shown() in (Dim.PIECE, Dim.PIECE + 0x12C000), (the_log().count("given back to"), hex(Dim.shown())))
+    check("what is led aside now is not taken for what the earlier start has left", "has set the layer up again" not in the_log())
 
 
 def lose():

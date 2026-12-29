@@ -15,6 +15,7 @@ volatile int dim_state, dim_rate;                      /* DIM_..., and what was 
 static volatile int on, changed;                       /* from the page */
 static int stream_now(void);
 static int strikes, slow;                              /* see dim_watch */
+static int look_back;                                  /* the map was on at the last start, see display_left */
 enum { MAP_W = 640, MAP_H = 384 };                     /* the rows of the driver display that can be seen, in whole blocks of 16 */
 /* What can be seen of it between the gauges, measured on a photo of the test colours: 463 of the 640 dots at the narrowest place, in the middle. An
  * iPhone puts the turn card at the side from 660 * 0.153 mm / (115 mm / 640) = 562 dots on, and above the map only if 0.3 of the height is more than
@@ -287,6 +288,8 @@ void map_beat(u32 now, int session)                    /* session: 3, 4: an iPho
 {
   static u32 looked, taken, drawn_at, tries_at, held, since, attached;
   static int tries, phone_was;
+  static u32 looked_back;
+  if (look_back && now - looked_back >= 1000) { looked_back = now; look_back = !display_left(); }
   if (changed) {
     changed = 0; tries = 0; slow = slow > 1 ? slow : 0; strikes = 0;
     if (there) tell((u32)on);
@@ -359,4 +362,4 @@ void dim_map(int rate)
   no_asking = 0; keep_mark(L"key-bad", 0);             /* chosen anew: it may be tried again */
 }
 void dim_way(int chip) { dim_chip = chip != 0; keep_mark(L"map-chip", dim_chip); }      /* from the next connection on: another decoder would need a whole picture */
-void map_was_on(int rate) { no_asking = has_mark(L"key-bad"); dim_rate = rate; dim_state = DIM_WAITS; on = 1; changed = 1; }
+void map_was_on(int rate) { look_back = 1; no_asking = has_mark(L"key-bad"); dim_rate = rate; dim_state = DIM_WAITS; on = 1; changed = 1; }
