@@ -55,6 +55,7 @@ u32 direct_rest(void);                                 /* so many ms after the l
 u32 direct_seen(plane_ours ours);                      /* waits for that. When it was; 0: it is not known */
 
 /* ---- carplay.c ---- */
+void carplay_crashed(void);                            /* the car's own size back, at once */
 extern u32 picture_left;                               /* ms until the picture that picture_way.push gets is to be seen, as the iPhone wants it; 0: late already, or not said */
 void carplay_on(int place);                            /* PLACE_... Only in full view are touches passed on */
 int dipo_peek(u32 at, void *to, u32 n), dipo_poke(u32 at, const void *from, u32 n);      /* DiPO.exe's memory; its thread only */
