@@ -6,7 +6,8 @@
 
 #define ROOM (512 * 1024u)
 #define FILE_MOST (6u * 1024 * 1024)                   /* then only what matters, and nothing after twice that */
-#define RUNS 3
+#define RUNS 9                                         /* older ones that are kept */
+#define OLD_MOST (3 * (2 * FILE_MOST + ROOM))          /* but no more than this of them together: three of the longest */
 const core_app *core;
 static wchar_t g_out[300];
 static lock lk;
@@ -92,39 +93,92 @@ static DWORD log_thread(void *unused)
   return 0;
 }
 
-/* The logs, also to a USB stick on which somebody has made the folder that the app names: nothing goes to any other stick. A thread of its own,
- * as a stick may be slow. Of this run's log only what is new is added; `whole`: the file is written anew. */
-static void to_stick(const wchar_t *stick, const wchar_t *from, int whole)
+/* The logs, also to a USB stick on which somebody has made the folder that the app names: nothing goes to any other stick. A thread of its own, less urgent
+ * than all that the middle screen needs, and without any lock, as a stick may be slow. It may also be full, or be pulled out at any moment. */
+static u32 poured;                                     /* bytes */
+static HANDLE log_open(const wchar_t *path) { return CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0); }
+
+static int full;                                       /* the last one that did not take everything had no room for it */
+enum { DISK_FULL = 112 };                              /* what GetLastError() says then */
+/* What the stick does not have yet of a log is added to its file there; nothing is written again. A file that begins otherwise is from another unit, and is
+ * replaced. Closes `from`. 0: the stick is full, or gone; 1: it has all of it now; 2: the same, and it had the file before */
+static int to_stick(HANDLE from, const wchar_t *path, int old)
 {
   static BYTE piece[16384];
-  wchar_t path[340];
-  DWORD n, put;
-  wsprintfW(path, L"\\%s\\%s\\%s", stick, core->stick_logs, from + ihu_wcslen(g_out) + 1);
-  HANDLE a = CreateFileW(from, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
-  if (a == INVALID_HANDLE_VALUE) return;
-  HANDLE b = CreateFileW(path, GENERIC_WRITE, 0, 0, whole ? CREATE_ALWAYS : OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
-  if (b != INVALID_HANDLE_VALUE) {
-    SetFilePointer(a, (LONG)SetFilePointer(b, 0, 0, 2), 0, 0);
-    while (ReadFile(a, piece, sizeof piece, &n, 0) && n && WriteFile(b, piece, n, &put, 0) && put == n) ;
-    FlushFileBuffers(b);
-    CloseHandle(b);
+  char is[160], was[160];
+  DWORD n = 0, m = 0, put;
+  int had = 0, all = 0, ok = 1;
+  if (from == INVALID_HANDLE_VALUE) return 1;          /* there are not that many older ones */
+  HANDLE to = log_open(path);
+  if (to != INVALID_HANDLE_VALUE) {
+    had = ReadFile(from, is, sizeof is, &n, 0) && ReadFile(to, was, sizeof was, &m, 0) && m <= n && !memcmp(is, was, m);
+    all = had && GetFileSize(to, 0) >= GetFileSize(from, 0);
+    CloseHandle(to);
   }
-  CloseHandle(a);
+  if (!all) {
+    to = CreateFileW(path, GENERIC_WRITE, 0, 0, had ? OPEN_ALWAYS : CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+    ok = to != INVALID_HANDLE_VALUE;
+    if (ok) {
+      SetFilePointer(from, (LONG)SetFilePointer(to, 0, 0, 2), 0, 0);
+      while (ok && ReadFile(from, piece, sizeof piece, &n, 0) && n) {
+        ok = WriteFile(to, piece, n, &put, 0);
+        full = ok ? put < n : GetLastError() == DISK_FULL;
+        ok = ok && !full; poured += n;
+      }
+      FlushFileBuffers(to);
+      CloseHandle(to);
+      if (!ok && old && !had) DeleteFileW(path);       /* half of an older one: its room is for this run's */
+    }
+  }
+  CloseHandle(from);
+  return ok ? 1 + had : 0;
+}
+
+/* The logs in the folder that all apps share move on by one name with each start. So on the stick each is named after the numbers in its first line, and stays
+ * there when it is gone from the unit: "==== Weather view, 2026-12-26 09:05:07 UTC by the unit's clock, 71 s after ..." is shared-2026-12-26-09-05-07-71.log */
+static HANDLE shared_open(int back, wchar_t *path, const wchar_t *folder)
+{
+  char line[160];
+  wchar_t name[40];
+  DWORD n = 0;
+  int k = 0, gap = 0;
+  applog_path(path, back);
+  HANDLE h = log_open(path);
+  if (h != INVALID_HANDLE_VALUE) ReadFile(h, line, sizeof line, &n, 0);
+  for (DWORD i = 0; i < n && line[i] != '\n' && k < 30; i++) {
+    if (line[i] < '0' || line[i] > '9') { gap = k; continue; }
+    if (gap) name[k++] = '-';
+    name[k++] = (wchar_t)line[i]; gap = 0;
+  }
+  name[k] = 0;
+  if (n) SetFilePointer(h, 0, 0, 0);
+  wsprintfW(path, L"%s\\shared-%s.log", folder, name);
+  return h;
 }
 
 static void logs_to_stick(const wchar_t *stick)
 {
-  static wchar_t last[64];                             /* the stick that has the older ones already */
-  wchar_t path[340];
-  int same = 1;
-  wsprintfW(path, L"\\%s\\%s", stick, core->stick_logs);
-  if (GetFileAttributesW(path) == 0xFFFFFFFFu) return;
-  for (int i = 0; i < 63 && (same = last[i] == stick[i]) && stick[i]; i++) ;
-  if (!same) {
-    for (int i = 0; i < 63 && (last[i] = stick[i]); i++) ;
-    for (int i = 1; i <= RUNS; i++) { wsprintfW(path, L"%s\\view-%04d.log", g_out, run - i); if (run > i) to_stick(stick, path, 1); }
+  static int again;                                    /* it does not have all of the older ones: it was pulled out, or did not take them, as while an iPhone or an adapter is plugged in beside it */
+  wchar_t folder[340], mine[340], path[340];
+  wsprintfW(folder, L"\\%s\\%s", stick, core->stick_logs);
+  if (GetFileAttributesW(folder) == 0xFFFFFFFFu) return;
+  wsprintfW(mine, L"%s\\view-%04d.log", folder, run);
+  int ok = to_stick(log_open(file), mine, 0);
+  if (ok == 2 && !again) return;                       /* a stick that has this run's log has the older ones too */
+  u32 t = GetTickCount(), before = poured;
+  for (int i = APPLOG_OLD + RUNS; ok && i; i--) {      /* the shared ones first. The oldest first, as it is the next to go */
+    HANDLE h;
+    if (i > RUNS) h = shared_open(i - RUNS, path, folder);
+    else {
+      wsprintfW(path, L"%s\\view-%04d.log", g_out, run - i);
+      h = log_open(path);
+      wsprintfW(path, L"%s\\view-%04d.log", folder, run - i);
+    }
+    ok = to_stick(h, path, 1);
+    to_stick(log_open(file), mine, 0);                 /* and what this run has said meanwhile */
   }
-  to_stick(stick, file, !same);
+  again = !ok && !full;                                /* one that is full is not tried again */
+  if (poured != before) LOG("[log] to \\%S: %u kB in %u ms%s", stick, (poured - before) / 1024, GetTickCount() - t, ok ? "" : ", then it was full or gone");
 }
 
 static DWORD stick_thread(void *unused)
@@ -152,6 +206,7 @@ static int number_of(const wchar_t *name)              /* "view-0012.log" -> 12,
 
 static void log_start(void)
 {
+  static u32 size[RUNS];                               /* of the older ones, the newest first */
   WIN32_FIND_DATAW r;
   int last = 0;
   lock_init(&lk);
@@ -165,13 +220,15 @@ static void log_start(void)
     do {
       int n = number_of(r.cFileName);
       if (n > last) last = n;
-      if (pass && (n < 0 || n <= last - RUNS) && !(r.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {      /* old logs */
+      if (pass && n >= 0 && n > last - RUNS) size[last - n] = r.nFileSizeLow;
+      else if (pass && !(r.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {      /* old logs */
         wsprintfW(file, L"%s\\%s", g_out, r.cFileName);
         DeleteFileW(file);
       }
     } while (FindNextFileW(h, &r));
     FindClose(h);
   }
+  for (u32 i = 0, all = 0; i < RUNS; i++) if ((all += size[i]) > OLD_MOST) { wsprintfW(file, L"%s\\view-%04d.log", g_out, last - (int)i); DeleteFileW(file); }
   run = last = last % 9999 + 1;
   wsprintfW(file, L"%s\\view-%04d.log", g_out, last);
   out = CreateFileW(file, GENERIC_WRITE, FILE_SHARE_READ, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
