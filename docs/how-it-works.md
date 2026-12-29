@@ -101,6 +101,10 @@ A message of the car's takes full view away as well. The one that comes as somet
 with an IHU 3.2, and CarPlay then came up in the small tile. The menu says so (5), and says what is there when the message has gone, another 0.2 to 0.5 seconds later. So the page is told of it as of a
 loan (`carplay_lent`), and can go back to full view by itself. If the message came over the tile, or the car's own CarPlay page was opened meanwhile, nothing is said.
 
+The reversing camera puts the app on the home screen as well, 30 to 160 ms before the menu says what comes after it: five times of five in that car, after 2.4 to 20.5 seconds. While CarPlay is on the
+screen that is a loan. With nothing plugged in there is none, and the app stayed in the tile (seen once). So on an IHU 3.2 a page that wants CarPlay shown is told of the camera, a call and
+a dark screen then as well: `carplay_lent` is 1 meanwhile, and 2 for three seconds after them, whatever the menu says at their end.
+
 At the end of the camera or a call the menu sometimes says "CarPlay", though another app was there before. `DiPO.exe` then notes the screen as
 the car's, asks the iPhone, and has the menu switch to the car's own CarPlay page as soon as the iPhone answers. This ended the app in 2 of 5
 times in a car. It cannot be put right after that word without a race against the iPhone's answer. So it is done before: `DiPO.exe` passes over
