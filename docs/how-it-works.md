@@ -34,6 +34,14 @@ The first iPhone after a start of the head unit is told the settings, which are 
 written, and before the iPhone connects. The core writes 748 × 856 pixels, 134 × 153 mm and 60 pictures a second. The settings also scale
 touches, so they always have to fit the iPhone that is connected at the moment.
 
+The car's own CarPlay page cannot show the larger picture. So both are the car's again as soon as the menu says "CarPlay" while the app is not in full
+view, also if the app goes on running behind that page, and ours once the app is opened or in full view again. An iPhone gets the size of the page that was used
+last; `data\theirs` keeps that for the app's next start. It keeps its size until it is connected again, so it has to be unplugged once after each change.
+
+An iPhone that connects while the app is closed comes up on the car's own CarPlay page, by itself. So once the app has had an iPhone and that is unplugged, the page that is open counts: if the app is
+closed for a second then, the next iPhone gets the car's size too, until the app is opened again. This is left out before the first iPhone, which may come late after the car's start, and while the camera
+or a call covers the app. It is not kept for the app's next start.
+
 How many pictures really come is up to the iPhone.
 
 ## 2. Getting the picture
@@ -47,10 +55,31 @@ the core has asked before that, `DiPO.exe` takes back what the core has noted, a
 app. `DiPO.exe` writes 0, 1 or 2 at `INPUT + 0x40` with each such word, so the core puts a 3 there while the iPhone connects, and asks once that is
 gone: not before one second, and after five in any case.
 
+An adapter in the iPhone's place, for CarPlay without a cable, does not wait to be asked. In a car with an IHU 3.2 it had the screen no later than a quarter of a second after it had connected,
+the menu switched to the car's own CarPlay page, and the app was ended. So while one connects and the app is on the screen, in full view or in its tile, `note_early()` notes the screen as the
+phone's, as `take()` does it, and opens the ring, as the stream begins with the only whole picture. An iPhone's first word takes that note back, and it is put there again until the phone is asked. The stream
+tells which of the two it is: if it runs without the phone having been asked, the picture is shown at once, and `DiPO.exe` is told that CarPlay is on the screen, as the menu does it after its own page has come.
+Its thread for touches begins with the first such word after the unit's start, and only after that word a popup of the car leaves the phone its screen. If the page is left meanwhile, the adapter keeps the screen ([below](#an-adapter-keeps-the-screen)); if the car's own CarPlay page is opened, the menu's word for
+it is said once more, as `DiPO.exe` does not ask a phone that has the screen by its notes. On an IHU 3.0 nothing of this is done: `INPUT + 0x40` has not been read out of its program yet.
+
+At first such an adapter shows a picture of its own. Once its iPhone is there, 2 to 4 seconds later in that car, it lets go of the screen and takes it again within half a second, for the iPhone's
+picture. The menu switches to the car's own page at that word too. So `note_again()` notes the screen as the phone's as soon as it lets go, and the next stream is shown like the first one. If none
+comes within 5 seconds, the note is taken back and the page has its button, as after any phone that gives the screen back. An iPhone that waited to be asked is not waited for: there it was the user who left
+CarPlay, by the car's symbol on its page. One that was connected before the app was there may be either, and is waited for 1.2 seconds: the adapter's next stream began within a second each time.
+
 Before the call, `take()` notes the screen as the phone's already. Then `DiPO.exe` asks the iPhone, but does not ask the menu to switch to
-the car's own CarPlay page, which would end the app.
+the car's own CarPlay page, which would end the app. Before the iPhone takes the screen it may say once more that the car has it, which undoes that note: seen once in a car, within 44 ms after it was asked,
+where a route had just gone on. The menu switched to the car's own page, and the app was ended. So until the stream runs `note_on()` puts the note there again within 4 ms, unless the menu has said something
+else. If the iPhone takes the screen sooner than that after its word, the app is still ended.
 
 When the menu says something else (camera, call, message), the screen is the car's. The core waits, and asks again afterwards.
+
+When the app's page is closed, the core gives the screen back to the car. On an IHU 3.2 one case is left out: the menu's last word was "CarPlay" already
+when the core asked, and the iPhone's picture has the car's own size. Then the car's own CarPlay page may be what comes next. `DiPO.exe` passes over the
+menu's "CarPlay" for it, as it has noted that word already, so without the iPhone's screen that page would stay black. On a 3.0 the screen is given back in
+this case too, as keeping it would not help: the app's picture has ended the unit's own player, and `DiPO.exe` loads that one only before the first picture
+of a stream ([below](#the-order-that-worked)). The page would stay black all the same, and the ring would fill up. No car has shown that. It was seen only
+in the emulator, with a stand-in that was changed to do what is written there: the one in the tests lets that player live on.
 
 Who has the screen is one state, `phase` in `core/carplay.c`: `IDLE` → `CONNECTING` → `WAITING` → `OURS` → `LENT` → `WAITING`. `LENT` is the camera, a call or a
 dark screen. What leads from one to the next is what `DiPO.exe` has noted, which stays until the menu's next word. `DiPO.exe` gives no signal that
@@ -65,6 +94,19 @@ The same goes for a camera that comes on again before the phone has been asked: 
 
 The camera can also come on at the very moment of our own call. So `take_notes()` looks at `STATUS`, the owner and the menu's last word in the queue once more, and writes its own
 notes, while it holds the queue's lock and right in front of our word. If the menu was quicker, nothing is written, and its word is looked at first.
+
+### An adapter keeps the screen
+
+An adapter takes the screen again by itself, 0.52 and 0.55 seconds after the core had given it back: in a car with an IHU 3.2, both times that the app was closed on the home screen. For `DiPO.exe` that
+is news, so the menu switched to the car's own CarPlay page, and the app was ended. If nobody takes the screen from the adapter, there is no news. So once the core knows that it is one, it leaves it the
+screen when the app's page is closed and when the app ends (`keeps_it()`). While the app runs, large pictures are kept from the unit's player as before. Small ones that player reads along, so the car's own page has them as
+soon as it is opened. When the app's page is opened again, the stream runs already and its only whole picture has gone by: the car takes the screen for a moment, and the stream begins anew.
+
+The radio, the camera and calls take the screen from an adapter all the same, and with the menu's next word it may take it again. So after each such word `hush()` notes the screen as the phone's, for 5 seconds
+or until the next stream begins. For one that was connected before the app was there, which may be an adapter or an iPhone, it does so for 1.2 seconds, also after the page was closed: if a stream begins by itself
+in that time, it is an adapter. If the car's own page is opened in that time, the menu's word for it is said once more. And after the camera, or when a stream has to begin anew, the phone is asked half a second
+after the car has taken the screen: until then `note_wait()` holds the same note, and if an adapter is quicker, the core goes on with its stream. An iPhone that has waited to be asked is left out of all this.
+Nor is any of it done when the car's own page was the last one to show CarPlay: there an adapter does as it does in a car without this app.
 
 ## 3. The ring
 
