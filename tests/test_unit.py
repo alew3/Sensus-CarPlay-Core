@@ -17,9 +17,9 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-STORIES = ["show", "small", "menu", "jam", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "newchance", "back", "busy", "leave", "endbusy", "crash", "own", "ownback", "ownrace", "ownend", "ownpage", "owntile", "ownstale", "ownlast", "ownturn", "ownkept", "ringlater", "faster", "clock", "swipes", "broken", "early", "again", "logs", "longlogs", "stickslow", "stickpulled", "stickfull", "longline", "gonelate", "leftalone", "healed", "tile", "smalltile", "rival", "connecting", "eager", "eagerlate", "eagerbusy", "eagerleft", "eagerown", "eagerfirst", "comesback", "wrongplaces", "show_new", "menu_new", "leave_new", "tile_new", "other_new", "connecting_new", "wrongplaces_new",
+STORIES = ["show", "small", "menu", "jam", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "newchance", "back", "busy", "leave", "endbusy", "crash", "own", "ownback", "ownrace", "ownend", "ownpage", "owntile", "ownopen", "ownstale", "ownlast", "ownturn", "ownkept", "ringlater", "faster", "clock", "swipes", "broken", "early", "again", "logs", "longlogs", "stickslow", "stickpulled", "stickfull", "longline", "gonelate", "leftalone", "healed", "tile", "smalltile", "rival", "connecting", "eager", "eagerlate", "eagerbusy", "eagerleft", "eagerown", "eagerfirst", "comesback", "wrongplaces", "show_new", "menu_new", "leave_new", "tile_new", "other_new", "connecting_new", "wrongplaces_new",
            "map", "mapchip", "maphandles", "mapkeys", "mapslow", "mapother", "map_new", "mapagain", "mapdown", "mapmixed", "mapkill", "mapleft", "maptries", "mapback", "mapwrong", "mapdeaf", "maptaken", "mapstale", "mapleaves", "mapcut", "mapcomes", "mapolder", "mapend", "share", "shareknown", "shareother", "sharedown", "sharetwice", "early4", "direct", "directother", "directfew", "directstart", "sorting", "copying", "copydirect", "reverse", "reverse_call", "reverse_dark", "reverse_short", "reverse_end", "reverse_new", "lateword", "replug", "nextphone", "sametime", "lateend", "twice", "twice_word", "queuelock"]
-STORIES += [s + "_30" for s in ("plane", "small", "menu", "jam", "playerless", "lateend", "silent", "nothing", "gone", "stale", "other", "wrongplaces", "closed", "refused", "newchance", "back", "busy", "leave", "crash", "endbusy", "own", "ownpage", "owntile", "ownstale", "ownlast", "ownturn", "ownkept", "ringlater", "faster", "clock", "swipes", "broken", "early", "again", "logs", "longlogs", "stickslow", "stickpulled", "stickfull", "longline", "gonelate", "leftalone", "healed",
+STORIES += [s + "_30" for s in ("plane", "small", "menu", "jam", "playerless", "lateend", "silent", "nothing", "gone", "stale", "other", "wrongplaces", "closed", "refused", "newchance", "back", "busy", "leave", "crash", "endbusy", "own", "ownpage", "owntile", "ownopen", "ownstale", "ownlast", "ownturn", "ownkept", "ringlater", "faster", "clock", "swipes", "broken", "early", "again", "logs", "longlogs", "stickslow", "stickpulled", "stickfull", "longline", "gonelate", "leftalone", "healed",
                                 "rival", "connecting", "comesback", "nextphone", "away", "strange", "handed", "nolist", "toolate", "slow", "race", "race2", "covered", "coveredlong", "camerastream", "camerarace", "cameratwice", "camerafirst", "reverse", "reverse_call", "reverse_short", "reverse_end", "reverse_late", "reverse_twice", "reverse_left", "reverse_cross", "reverse_pending", "owner2", "reverse_gap", "reverse_jam", "reverse_popup", "camerahomesees", "camerahome", "camerahomeback", "camerahomecall", "camerahomeend", "camerahomeother", "camerahomeunplug", "saysno", "notjoined", "nokey", "opening", "twice", "notmade", "queuelock",
                                 "rejoin", "rejoinpause", "rejoinsilent", "rejoinmutekept", "rejoinagain", "rejoinagain2", "rejoinagain3", "rejoinagain4", "rejoinagain5", "rejoinagain6", "rejoinagain7", "rejoincall", "rejoinlost", "rejoinself", "rejoinpulled", "rejoinend", "rejoinyank", "rejoinlate", "rejoinjam", "rejointired", "rejoinmark", "rejoinmend", "rejoinmend2", "stillfull", "notfull", "beginjam", "beginlost", "crossed", "rejoincamera", "rejoinpending", "rejoincovered", "rejoinring", "rejoinonce", "rejoinoff", "rejoinother", "otherphone", "rejoinendjam",
                                 "drawnwell", "drawncut", "drawnturn", "drawnpile", "drawnfails", "drawnslower")] + ["race", "race2"]
@@ -1894,6 +1894,22 @@ def owntile():
     ownpage(3)
 
 
+def ownopen():
+    """after the car's own CarPlay the iPhone is unplugged, this app is opened, and only then the iPhone is plugged in again. The app's page waits for that in its tile, and goes to full view by itself"""
+    def opened(): place(3); advance(600); press(2, 1); advance(600)
+    def shown(name):
+        Car.connect(); until(lambda: props["car"] == 2, 5000); advance(400); place(4); press(2, 1)
+        check(name, until(lambda: props["live"] == 2 and props["pictureHeight"] == 856, 9000) and Car.size == (748, 856) and picture_size() == Car.OURS, (props, Car.size, picture_size()))
+    put(HOME + "data\\theirs"); start(); advance(1500); opened()
+    check("opened with nothing plugged in: this app is the page that was used last", not os.path.exists(real(HOME + "data\\theirs")))
+    shown("the iPhone that comes then has the full size"); advance(2000)
+    Car.menu(Car.OTHER); place(3); advance(1500); Car.menu(3); advance(500); check("the car's own CarPlay is opened with the tile behind it: iPhones get its size", told_the_cars(), told())
+    Car.unplug(); advance(1500); Car.menu(Car.OTHER); advance(2000); check("on the home screen again, the tile that had stayed open does not count", told_the_cars(), told())
+    Car.menu(3); advance(500); place(2); advance(600); opened(); check("nor does one that is opened while the menu still says that the car's own CarPlay is there", told_the_cars(), told())
+    Car.menu(Car.OTHER); advance(600); check("but as soon as it says something else", told() == Car.OURS[:4] and not os.path.exists(real(HOME + "data\\theirs")), told())
+    if not OLD: shown("and so has the next one")                                # a 3.0 asks the phone twice then: DiPO.exe does it too, as the car's own page was opened without one
+
+
 def ownstale():
     """the menu's last word was "CarPlay" already: it says it again, and DiPO.exe passes over it"""
     connected(); Car.menu(3); advance(1500); place(2); Car.menu(3); advance(500)
@@ -1906,7 +1922,8 @@ def ownstale():
 
 def ownlast():
     """the app was behind the car's own CarPlay when the unit was turned off, and is started again there"""
-    put(HOME + "data\\theirs"); start(); place(2); Car.connect(); advance(2000); Car.mem[Car.ASK_NOT] = 0; Car.menu(3); advance(4000)
+    def behind(): global layout; layout = (0, 0, 0, 0, 0, 0, 2)
+    put(HOME + "data\\theirs"); start(before=behind); Car.connect(); advance(2000); Car.mem[Car.ASK_NOT] = 0; Car.menu(3); advance(4000)
     check("the first iPhone has the car's size, and the car's own CarPlay shows it", Car.size == Car.UNIT[:2] and told_the_cars() and Car.played > 50, (Car.size, told(), Car.played))
     Car.menu(Car.OTHER); place(4); advance(1000)
     check("in full view the next one gets the full size", told() == Car.OURS[:4] and picture_size() == Car.UNIT and not os.path.exists(real(HOME + "data\\theirs")), (told(), picture_size()))

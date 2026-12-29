@@ -40,7 +40,7 @@ it begins with `0x156`, at `+0x1C` is how many, at `+0x20` where they are. This 
 says at each connection what both hold. In `0F5D5C05` the place is not known, so the newest is still written to there.
 
 The car's own CarPlay page cannot show the larger picture. So both are the car's again as soon as the menu says "CarPlay" while the app is not in full
-view, also if the app goes on running behind that page, and ours once the app is in full view again. An iPhone gets the size of the page that was used
+view, also if the app goes on running behind that page, and ours once the app is opened or in full view again. An iPhone gets the size of the page that was used
 last; `data\theirs` keeps that for the app's next start. It keeps its size until it is connected again, so it has to be unplugged once after each change.
 
 How many pictures really come is up to the iPhone.
