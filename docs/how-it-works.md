@@ -47,6 +47,18 @@ the core has asked before that, `DiPO.exe` takes back what the core has noted, a
 app. `DiPO.exe` writes 0, 1 or 2 at `INPUT + 0x40` with each such word, so the core puts a 3 there while the iPhone connects, and asks once that is
 gone: not before one second, and after five in any case.
 
+An adapter in the iPhone's place, for CarPlay without a cable, does not wait to be asked. In a car with an IHU 3.2 it had the screen no later than a quarter of a second after it had connected,
+the menu switched to the car's own CarPlay page, and the app was ended. So while one connects and the app is on the screen, in full view or in its tile, `note_early()` notes the screen as the
+phone's, as `take()` does it, and opens the ring, as the stream begins with the only whole picture. An iPhone's first word takes that note back, and it is put there again until the phone is asked. The stream
+tells which of the two it is: if it runs without the phone having been asked, the picture is shown at once, and `DiPO.exe` is told that CarPlay is on the screen, as the menu does it after its own page has come.
+Its thread for touches begins with the first such word after the unit's start, and only after that word a popup of the car leaves the phone its screen. If the page is left meanwhile, the car takes the screen back; if the car's own CarPlay page is opened, the menu's word for
+it is said once more, as `DiPO.exe` does not ask a phone that has the screen by its notes. On an IHU 3.0 nothing of this is done: `INPUT + 0x40` has not been read out of its program yet.
+
+At first such an adapter shows a picture of its own. Once its iPhone is there, 2 to 4 seconds later in that car, it lets go of the screen and takes it again within half a second, for the iPhone's
+picture. The menu switches to the car's own page at that word too. So `note_again()` notes the screen as the phone's as soon as it lets go, and the next stream is shown like the first one. If none
+comes within 5 seconds, the note is taken back and the page has its button, as after any phone that gives the screen back. An iPhone that waited to be asked is not waited for: there it was the user who left
+CarPlay, by the car's symbol on its page. One that was connected before the app was there may be either, and is waited for 1.5 seconds: the adapter's next stream began within a second each time.
+
 Before the call, `take()` notes the screen as the phone's already. Then `DiPO.exe` asks the iPhone, but does not ask the menu to switch to
 the car's own CarPlay page, which would end the app.
 
