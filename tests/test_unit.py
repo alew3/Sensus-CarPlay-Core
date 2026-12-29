@@ -18,7 +18,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 
 STORIES = ["show", "small", "menu", "jam", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again", "tile", "smalltile", "rival", "connecting", "eager", "eagerlate", "eagerbusy", "eagerleft", "eagerown", "eagerfirst", "eagertile", "eageragain", "eagerthere", "eageraway", "iphoneleaves", "wrongplaces", "show_new", "menu_new", "leave_new", "tile_new", "other_new", "connecting_new", "wrongplaces_new",
-           "map", "mapchip", "mapkeys", "mapslow", "mapother", "map_new", "mapdown", "mapmixed", "maptries", "mapback", "mapwrong", "mapdeaf", "maptaken", "mapstale", "maporder", "mapleaves", "mapcut", "mapcomes", "mapolder", "share", "shareknown", "shareother", "sharedown", "sharetwice", "early4", "direct", "directother", "directfew", "directstart", "sorting", "reverse", "reverse_call", "reverse_dark", "reverse_short", "reverse_end", "reverse_new", "lateword", "replug", "sametime", "lateend", "twice", "twice_word", "queuelock"]
+           "map", "mapchip", "mapkeys", "mapslow", "mapother", "map_new", "mapdown", "mapmixed", "mapbehind", "mapforgets", "mapasks", "mapsame", "mapvaries", "maptries", "mapback", "mapwrong", "mapdeaf", "maptaken", "mapstale", "maporder", "mapleaves", "mapcut", "mapcomes", "mapolder", "share", "shareknown", "shareother", "sharedown", "sharetwice", "early4", "direct", "directother", "directfew", "directstart", "sorting", "reverse", "reverse_call", "reverse_dark", "reverse_short", "reverse_end", "reverse_new", "lateword", "replug", "sametime", "lateend", "twice", "twice_word", "queuelock"]
 STORIES += [s + "_30" for s in ("plane", "small", "menu", "jam", "playerless", "lateend", "silent", "nothing", "gone", "stale", "other", "wrongplaces", "closed", "refused", "back", "busy", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again",
                                 "rival", "connecting", "nextphone", "away", "strange", "handed", "nolist", "toolate", "slow", "race", "race2", "covered", "coveredlong", "camerastream", "camerarace", "cameratwice", "camerafirst", "reverse", "reverse_call", "reverse_short", "reverse_end", "reverse_late", "reverse_twice", "reverse_left", "reverse_cross", "reverse_pending", "owner2", "reverse_gap", "reverse_jam", "reverse_popup", "camerahomesees", "camerahome", "camerahomeback", "camerahomecall", "camerahomeend", "camerahomeother", "camerahomeunplug", "saysno", "notjoined", "nokey", "opening", "twice", "notmade", "queuelock",
                                 "rejoin", "rejoinpause", "rejoinsilent", "rejoinmutekept", "rejoinagain", "rejoinagain2", "rejoinagain3", "rejoinagain4", "rejoinagain5", "rejoinagain6", "rejoinagain7", "rejoincall", "rejoinlost", "rejoinself", "rejoinpulled", "rejoinend", "rejoinyank", "rejoinlate", "rejoinjam", "rejointired", "rejoinmark", "rejoinmend", "rejoinmend2", "stillfull", "notfull", "beginjam", "beginlost", "crossed", "rejoincamera", "rejoinpending", "rejoincovered", "rejoinring", "rejoinonce", "rejoinoff", "rejoinother", "otherphone", "rejoinendjam",
@@ -879,7 +879,10 @@ class Dim:
         elif n == "DICT_SET": th[a[0]][0][d.key(a[1])] = d.value(a[2]); r = 0
         elif n == "DICT_SET_NUMBER": th[a[0]][0][d.key(a[1])] = a[2] | a[3] << 32
         elif n == "DICT_GET": r = 1 if d.key(a[1]) in th[a[0]][0] else 0
-        elif n == "DICT_NUMBER": v = th[a[0]][0].get(d.key(a[1])); error(a[2], 0 if v is not None else 5); uc.reg_write(R[1], (v or 0) >> 32); r = (v or 0) & 0xFFFFFFFF
+        elif n == "DICT_NUMBER":
+            v = th[a[0]][0].get(d.key(a[1]))
+            if isinstance(v, str): v = re.match(r"\d+", v); v = v and int(v.group())      # it reads the digits that a word begins with
+            error(a[2], 0 if v is not None else 5); uc.reg_write(R[1], (v or 0) >> 32); r = (v or 0) & 0xFFFFFFFF
         elif n in ("DICT_TYPED", "LIST_TYPED"):
             v = th[a[0]][0].get(d.key(a[1])) if n[0] == "D" else th[a[0]][0][a[1]]
             error(a[3], 0 if v is not None else 5); r = d.new(v) if v is not None else 0
@@ -937,9 +940,12 @@ class Dim:
         d = Dim; w32(d.SESSION + 0x48, d.LIB + 0x74E2C); w32(d.SESSION + 0x310, paired); d.went_on.clear()
         d.enter(u32(d.SERVER + 0x24), (d.SERVER, d.SESSION, 3)); assert d.went_on == [("SESSION", [d.SERVER, d.SESSION, 3])], d.went_on
 
-    def greets(paired=1, first="setup"):
+    # as in the log of a car: these words, and numbers that begin so. What follows them is made up. That it differs, and stays the same from one connection to the next (there in seven of seven), is what the app counts on
+    IPHONE = dict({k: "1" for k in ("deviceID", "macAddress", "sessionUUID", "timingPort", "features", "sessionCorrelationUUID", "statsCollectionEnabled")}, sourceVersion="1015.1", osVersion="27.1", osBuildVersion="24B1", model="iPhone17,1", name="an iPhone", osName="iPhone OS")
+    ADAPTER = dict({k: "1" for k in ("deviceID", "macAddress", "sessionUUID", "timingPort", "et", "features")}, sourceVersion="566.1", osBuildVersion="19A1", model="iPhone14,1", name="an adapter")
+    def greets(paired=1, first="setup", says=None):
         """one connects, up to its question for streams. first: what it asks for first. In the logs of a car that is SETUP, and /info a tenth of a second later, from an iPhone as from an adapter"""
-        d = Dim; says = {"sourceVersion": "1"}
+        d = Dim; says = says or d.IPHONE
         if first == "info": d.told = d.info(); d.session(paired); d.features = d.setup(says)
         else: d.session(paired); d.features = d.setup(says); d.told = d.info()
         d.sealed = paired
@@ -2243,25 +2249,6 @@ def maptaken():
     press(4, 0); advance(500); check("off: the display is as it was", bytes(uc.mem_read(Dim.DU, 0x70000)) == Dim.before, hex(Dim.shown()))
 
 
-def mapmixed():
-    """an adapter that takes the second screen for the first, as in the log of a car: whatever the middle screen is told, it has the iPhone draw it in the map's size, and it never asks for the map"""
-    def adapter():
-        Dim.server(); advance(200); Dim.told = Dim.info(); Dim.session(1); Dim.setup({"sourceVersion": "1"}); Dim.setup({"streams": [{"type": 110}]}); Car.connect()
-        if len(Dim.told["displays"]) > 1: Car.size = (640, 384)
-        advance(1200)
-    Dim.begin(); start(); place(4); Dim.server(); press(4, 60); advance(600); adapter()
-    check("it is told of two screens", len(Dim.told["displays"]) == 2 and now_is("dimRate") == (60,), Dim.told)
-    press(2, 1); check("the middle screen comes in the map's size", until(lambda: props["live"] == 2, 5000) and props["pictureHeight"] == 384, props)
-    check("that is noticed, and the map is turned off", until(lambda: props["dim"] == -6, 1000), props)
-    check("CarPlay goes on, and the driver display is the car's", props["live"] == 2 and bytes(uc.mem_read(Dim.DU, 0x70000)) == Dim.before, props)
-    check("whoever asks from now on is told of the middle screen only", len(Dim.info()["displays"]) == 1)
-    check("it is remembered for the next start", not [f for f in os.listdir(real(HOME + "data")) if f.startswith(("dim-", "map-try"))], os.listdir(real(HOME + "data")))
-    Car.unplug(); advance(1000); adapter(); check("from its next connection on it is told of the middle screen only", len(Dim.told["displays"]) == 1, Dim.told); drawn.pop("at", None); press(2, 1)
-    check("and that comes as it should", until(lambda: "at" in drawn, 6000) and drawn["at"] == place_of(10, 56, 748, 856) and now_is("live", "pictureHeight", "dim") == (2, 856, -6), (drawn, props))
-    Car.unplug(); advance(1000); press(4, 60); advance(600); Dim.server(); advance(200); Dim.connect(); Car.connect(); advance(1200); live()
-    check("turned on again for an iPhone, the map is there", until(lambda: props["dim"] == 5, 6000), props)
-
-
 def maptries():
     put(HOME + "data\\key-try"); put(HOME + "data\\dim-60"); Dim.begin(); start(); place(4); Dim.server(); advance(1000)
     check("the last start ended while it asked for a whole picture: noted, so it does not ask", os.path.exists(real(HOME + "data\\key-bad")) and not os.path.exists(real(HOME + "data\\key-try")))
@@ -2292,6 +2279,76 @@ def opens(memory):
 
 
 def leaves(): Dim.alive = False; Car.unplug(); advance(1000)
+
+
+def an_adapter(says=None):
+    """one that takes the second screen for the first, as in the log of a car: whatever the middle screen is told, it has the iPhone draw it in the map's size, and it never asks for the map"""
+    Dim.server(); drawn.pop("at", None); Car.adapter(); advance(1700); Dim.greets(says=says or Dim.ADAPTER); Dim.setup({"streams": [{"type": 110}]})
+    if len(Dim.told["displays"]) > 1: Car.size = (640, 384)
+    page_asks()
+def it_mixes(name):
+    check(name + ": it is told of two screens, and the middle one comes in the map's size", until(lambda: props["live"] == 2, 5000) and len(Dim.told["displays"]) == 2 and props["pictureHeight"] == 384, (Dim.told, props))
+def it_is_right(name, dim):
+    check(name + ": it is told of the middle screen only", len(Dim.told["displays"]) == 1 and "enabledFeatures" not in Dim.features, (Dim.told, Dim.features))
+    check(name + ": and that comes as it should", until(lambda: "at" in drawn, 6000) and drawn["at"] == place_of(10, 56, 748, 856) and now_is("live", "pictureHeight", "dim", "dimRate") == (2, 856, dim, 60), (drawn, props))
+def has_the_map(name, **how):
+    Dim.server(); advance(200); Dim.connect(**how); Car.connect(); advance(1200); live(); check(name + " has the map", until(lambda: props["dim"] == 5, 6000), (Dim.told, props)); Dim.alive = False; Car.unplug(); advance(1000)
+
+
+def mapmixed():
+    """an adapter that mixes up the two screens is known from then on, and told of one. The map stays on for all others"""
+    memory = its_memory(); Dim.begin(); start(); place(4); Dim.server(); press(4, 60); press(2, 1); advance(600); an_adapter(); it_mixes("the first time")
+    check("that is noticed, and the map stays on", until(lambda: props["dim"] == 6, 1000) and props["dimRate"] == 60 and os.path.exists(real(HOME + "data\\dim-60")), props)
+    check("CarPlay goes on, and the driver display is the car's", props["live"] == 2 and bytes(uc.mem_read(Dim.DU, 0x70000)) == Dim.before, props)
+    Car.unplug(); advance(1000); check("it is gone: the map waits for an iPhone", now_is("dim") == (1,), props); an_adapter(); it_is_right("its next connection", 6)
+    Car.unplug(); advance(1000); has_the_map("an iPhone"); an_adapter(); it_is_right("the adapter after that", 6)
+    Car.unplug(); advance(1000); goes(); opens(memory); Dim.connect(says=Dim.ADAPTER); check("it is known at the app's next start too", len(Dim.told["displays"]) == 1 and "[map] who connects is" in (advance(200), the_log())[1], Dim.told)
+    leaves(); has_the_map("and an iPhone")
+
+
+def mapbehind():
+    """the adapter comes up on the car's own CarPlay page, and this app is closed. It does not ask for the picture then, but sees its size all the same"""
+    Dim.begin(); start(); place(4); Dim.server(); press(4, 60); advance(600); place(2); advance(1500)
+    def comes_up():
+        Dim.server(); Car.adapter(); advance(1700); Dim.greets(says=Dim.ADAPTER); Dim.setup({"streams": [{"type": 110}]}); two = len(Dim.told["displays"]) > 1
+        if two: Car.size = (640, 384)
+        played = Car.played; until(lambda: Car.asked_menu, 1000); Car.menu(3); advance(3000); return two, Car.played - played > 100
+    check("the first time: it is told of two screens, and that page cannot show its picture", comes_up() == (True, False), (Dim.told, Car.played, Car.player)); Car.player = "none"
+    check("that is noticed", "is told of one screen from its next connection on" in the_log() and props["dimRate"] == 60, props)
+    Car.unplug(); advance(1000); Car.menu(Car.OTHER); advance(500); Car.asked_menu.clear(); check("the next time it is told of one", not comes_up()[0], Dim.told)
+    Car.unplug(); advance(1000); Car.menu(Car.OTHER); place(4); advance(1000); has_the_map("an iPhone, with this app open again,")
+
+
+def mapforgets():
+    """an iPhone that connects while the map is off is not taken for the adapter that was there before it, which is still known when the map is on again"""
+    Dim.begin(); start(); place(4); Dim.server(); press(4, 60); press(2, 1); advance(600); an_adapter(); it_mixes("the adapter"); advance(1000); Car.unplug(); advance(1000)
+    an_adapter(); it_is_right("its next connection", 6); advance(1000); press(4, 0); advance(500); Car.unplug(); advance(1000)
+    Dim.server(); advance(200); Dim.connect(); Car.connect(); page_asks(); check("the map is off, and an iPhone is shown", until(lambda: props["live"] == 2, 6000) and len(Dim.told["displays"]) == 1, (Dim.told, props)); leaves()
+    press(4, 60); advance(500); an_adapter(); it_is_right("the map is on again: the adapter", 6)
+
+
+def mapasks():
+    """an adapter that asks for the map, unlike the one of that log, has it as an iPhone does"""
+    Dim.begin(); start(); place(4); Dim.server(); press(4, 60); advance(1500)
+    for i in range(3): has_the_map("time %d: an adapter that asks for it" % (i + 1), says=Dim.ADAPTER)
+
+
+def mapsame():
+    """an adapter that mixes up the screens and an iPhone say the same of themselves"""
+    Dim.begin(); start(); place(4); Dim.server(); press(4, 60); press(2, 1); advance(600); an_adapter(Dim.IPHONE); it_mixes("the adapter"); advance(1000); Car.unplug(); advance(1000)
+    def an_iphone(): Dim.server(); advance(200); Dim.connect(); Car.connect(); page_asks(); advance(1500)
+    an_iphone(); check("the iPhone is taken for it, and is told of one screen. The page says to connect it again", len(Dim.told["displays"]) == 1 and now_is("live", "dim") == (2, 2), (Dim.told, props)); leaves()
+    an_iphone(); check("but it waits to be asked for its screen, as no adapter does: from its next connection on it has the map", until(lambda: props["dim"] == 5, 6000), (Dim.told, props)); leaves()
+    an_adapter(Dim.IPHONE); it_mixes("the adapter again"); check("it cannot be told from the iPhone: the map is turned off, as it does harm", until(lambda: props["dim"] == -6, 1000), props)
+    check("that is remembered for the next start", not [f for f in os.listdir(real(HOME + "data")) if f.startswith(("dim-", "map-try"))], os.listdir(real(HOME + "data")))
+    Car.unplug(); advance(1000); an_adapter(Dim.IPHONE); it_is_right("its next connection", -6)
+
+
+def mapvaries():
+    """an adapter that says something else of itself each time cannot be known again"""
+    Dim.begin(); start(); place(4); Dim.server(); press(4, 60); press(2, 1); advance(600); an_adapter(); it_mixes("the first time"); advance(1000); check("it is noted", now_is("dim") == (6,), props); Car.unplug(); advance(1000)
+    an_adapter(dict(Dim.ADAPTER, sourceVersion="301.1")); it_mixes("the next time"); check("the map is turned off, so this is the last time", until(lambda: props["dim"] == -6, 1000), props)
+    Car.unplug(); advance(1000); an_adapter(dict(Dim.ADAPTER, sourceVersion="302.1")); it_is_right("after that", -6)
 
 
 def told_then(what):
@@ -2340,6 +2397,8 @@ def maporder():
     for first, pause in (("setup", 0), ("info", 6000), ("setup", 0), ("info", 6000), ("setup", 0)):      # pause: until the next one comes. Without one that is within the time in which a /info counts as this one's
         Dim.connect(first=first); Car.connect(); check("it asks for %s first: told of the map, and answered so" % first, fits(), (Dim.told, Dim.features, Dim.answer)); advance(1200)
         check("and the map is there", until(lambda: props["dim"] == 5, 6000), props); leaves(); advance(pause); Dim.server(); advance(200)
+    words = re.findall(r'"(\w+)"', re.search(r"WORDS\[INSIDE_WORDS\] = \{(.*?)\};", open(os.path.join(ROOT, "core", "map.c")).read(), re.S).group(1)); looked = [v for v in Dim.things.values() if v[0] in words]
+    check("the words that it is known by are looked for in each first question, and let go", len(words) == 24 and len(looked) >= 5 * 24 and not [v for v in looked if v[1]], (len(words), len(looked), [v for v in looked if v[1]][:5]))
 
 
 def the_map_is_there(when):
@@ -2665,5 +2724,5 @@ broken = [hex(a) for a, n in sizes.items() if bytes(uc.mem_read(a + n, 16)) != b
 check("no write behind a block of memory", not broken, broken)
 errors = [x for x in the_log().splitlines() if "ERROR" in x or " there is no " in x]
 if VERBOSE: print(the_log())
-check("no errors in the log but those expected", STORY in ("drawncut", "drawnturn", "drawnpile", "drawnfails", "mapslow", "mapmixed", "mapwrong", "mapdeaf", "mapother", "mapdown", "maptries", "sharedown", "sharetwice", "directstart", "broken", "silent", "busy", "eagerbusy", "nothing", "gone", "stale", "other", "wrongplaces", "closed", "refused", "race", "race2", "toolate", "slow", "strange", "nolist", "notjoined", "nokey", "camerafirst", "covered", "notmade", "reverse_late", "rejoinpending", "rejoinsilent", "rejoinmutekept", "rejoinendjam", "rejoinlost", "rejointired", "rejoinmend", "rejoinmend2", "reverse_jam", "rejoinjam", "beginjam", "beginlost", "crossed") or CASE == "map_new" or not errors, errors)
+check("no errors in the log but those expected", STORY in ("drawncut", "drawnturn", "drawnpile", "drawnfails", "mapslow", "mapmixed", "mapbehind", "mapforgets", "mapsame", "mapvaries", "mapwrong", "mapdeaf", "mapother", "mapdown", "maptries", "sharedown", "sharetwice", "directstart", "broken", "silent", "busy", "eagerbusy", "nothing", "gone", "stale", "other", "wrongplaces", "closed", "refused", "race", "race2", "toolate", "slow", "strange", "nolist", "notjoined", "nokey", "camerafirst", "covered", "notmade", "reverse_late", "rejoinpending", "rejoinsilent", "rejoinmutekept", "rejoinendjam", "rejoinlost", "rejointired", "rejoinmend", "rejoinmend2", "reverse_jam", "rejoinjam", "beginjam", "beginlost", "crossed") or CASE == "map_new" or not errors, errors)
 sys.exit(1 if fails else 0)

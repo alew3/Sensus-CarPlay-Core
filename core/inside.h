@@ -2,7 +2,8 @@
 #pragma once
 #include "util.h"
 
-enum { INSIDE_MAGIC = 0x50414D35, INSIDE_ROOM = 512 << 10, INSIDE_RING = 1 << 20, INSIDE_SETTINGS = 512 };      /* the magic is raised with every change of this file or of inside.c */
+enum { INSIDE_MAGIC = 0x50414D36, INSIDE_ROOM = 512 << 10, INSIDE_RING = 1 << 20, INSIDE_SETTINGS = 512 };      /* the magic is raised with every change of this file or of inside.c */
+enum { INSIDE_KNOWN = 4, INSIDE_WORDS = 24, INSIDE_NUMBERS = 3 };      /* adapters that are known; the words that who_is() looks for, the first few of them with their numbers */
 enum { HOOK_INFO, HOOK_SESSION, HOOK_SETUP, HOOKS };
 enum { DO_THREAD, DO_WAIT, DO_CLOSE, DO_ACCEPT, DO_RECV, DO_CLOSESOCKET, DO_IOCTL, DO_SELECT, DOES };
 
@@ -32,7 +33,13 @@ typedef struct {
   volatile u32 start;                                  /* what it was when this stream came */
   /* last, so that nothing above moves: the library's functions work on aes to nonce, which have been at multiples of 16 in every car so far */
   u32 clock;                                           /* GetTickCount, as in `does` */
-  u32 offered, decided, by;                            /* one answer for each connection, see offers(): what it is; when that was decided, 0: not yet; and who has had it, BY_ in inside.c */
+  /* one answer for each connection, see offers() */
+  u32 offered, decided, by;                            /* what it is; when that was decided, 0: not yet; and who has had it, BY_ in inside.c */
+  /* who connects, see who_is() */
+  char words[INSIDE_WORDS][24];                        /* written by Lysview */
+  volatile u32 not_for[INSIDE_KNOWN];                  /* written by Lysview at any time: those that are told of one screen only */
+  volatile u32 who, left_out, has, number[INSIDE_NUMBERS], from_mac;      /* of the one that connected last. left_out: it is one of those */
+  volatile u32 mixed;                                  /* written by Lysview: `sessions` when it saw that this one mixes up the two screens */
 } inside;
 
 #ifdef __cplusplus
