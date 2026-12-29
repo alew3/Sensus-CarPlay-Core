@@ -1784,6 +1784,7 @@ def burst():
     Car.burst, Car.heavy, Decoder.first, Decoder.delay = 61, 3, 100, 5; connected(); live(); advance(3000)
     check("none of them is lost, and the phone is asked once", len(Decoder.given) > 150 and Decoder.given == Car.sent[:len(Decoder.given)] and Car.says == [3] and props["live"] == 2, (len(Decoder.given), len(Car.sent), Car.says, props))
     check("nor is any afterwards", len(Car.sent) - len(Decoder.given) < 5 and Car.lost == 0, (len(Car.sent), len(Decoder.given), Car.lost))
+    places = sum(n % 65536 == 0 for n in sizes.values()); check("memory was taken for as many as came until none had to wait any more, and not for each place", 30 < places < 100, places)
 
 
 def silent():

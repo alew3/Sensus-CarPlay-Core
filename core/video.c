@@ -468,7 +468,7 @@ static DWORD decoder(void *unused)
           shut(); open = 0; bad = 0; config_n = config_all;
         }
       }
-      lock_in(&lk); if (seen == asked) slot_out++; lock_out(&lk);
+      lock_in(&lk); if (seen == asked && ++slot_out == slot_in) slot_out = slot_in = 0; lock_out(&lk);      /* empty: from the first place again, so that memory is taken for as many as came until then, and not for all */
     }
   }
   return 0;
