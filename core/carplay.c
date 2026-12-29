@@ -741,8 +741,10 @@ static void map_remembered(void)
   map_was_on(rate);
 }
 
+static int theirs;                                     /* the car's own page was the last one to show CarPlay, see whose_page(). 2: and our size is to come again after it */
 static void first_size(void)
 {
+  if (there(L"theirs")) { LOG("[car] the car's own CarPlay was used last: the full size waits until this app is on the screen"); theirs = 2; return; }
   if (there(L"full-try")) { LOG("[car] the last start ended within a minute, so the size is left alone this time"); no_mark(L"full-try"); return; }
   if (!leave_mark(L"full-try")) return;
   trying = GetTickCount() | 1;                         /* perhaps one ahead of the clock */
@@ -908,6 +910,43 @@ static __attribute__((noinline)) void put_back(void)   /* the app ends: the unit
   log_sync();
 }
 
+/* The car's own CarPlay page cannot show our size, and this app may go on running behind it. Every iPhone that connected then was told ours, so that page stayed
+ * dead however often the iPhone was unplugged. So the unit gets its own size back as soon as that page is opened, as at the app's end, and ours comes again when
+ * this app is opened or in full view: an iPhone gets the size of the page that was used last. data\\theirs keeps that for the app's next start. The tile counts
+ * only as it comes, since the app's page then waits for an iPhone and shows it by itself. After that it may stay open behind the other page.
+ * An iPhone that connects while this app is closed comes up on the car's own page, by itself. So once this app has had one and it is unplugged, the page that is open counts: closed, the next one gets
+ * the unit's size too. Not before the first one, which may come late after the car's start, and not while the camera or a call covers this app. That is not kept for the next start. */
+static __attribute__((noinline)) void whose_page(u32 now)      /* after each look */
+{
+  enum { LEAVES_MS = 1000, CLOSED_MS = 1000 };         /* when full view is left, the menu's word for what comes instead may be a little late */
+  static int counts, was_here, seen;                   /* counts: a "CarPlay" that was there when the app started is out of date. seen: the menu says it, and this app is not in full view */
+  static int old;                                      /* the tile, or full view before it, has counted already */
+  static int had, kept;                                /* an iPhone was there while this app was open; data\\theirs is */
+  static u32 since, wait, closed;                      /* closed: since when this app is, with no iPhone there */
+  int here = full == PLACE_FULL, opened = full == PLACE_TILE && !old && is.status != SAID_CARPLAY;
+  old = here || opened || (old && full);
+  if (here || is.status != SAID_CARPLAY) counts = 1;
+  if (here || is.status != SAID_CARPLAY || phase == LENT) seen = 0;      /* while the screen is lent that is our own note */
+  else if (counts && !seen) { seen = 1; since = now; wait = was_here ? LEAVES_MS : 0; }
+  was_here = here;
+  if (full && is.session == 4) had = 1;
+  if (full || !had || is.session > 1 || (is.status != SAID_MEDIA && is.status != SAID_OTHER)) closed = 0; else if (!closed) closed = now | 1;
+  int page = seen && now - since >= wait, none = closed && (int)(now - closed) >= CLOSED_MS;
+  if (theirs && (here || opened)) {
+    LOG("[car] this app is %s again after the car's own CarPlay", here ? "in full view" : "opened");
+    if (theirs == 2) new_size = 1;
+    theirs = kept = 0;
+    no_mark(L"theirs");
+  } else if (!theirs && (page || none)) {
+    LOG("[car] %s: iPhones get the size for that", page ? "the car's own CarPlay has been opened" : "this app is closed and the iPhone unplugged, so the next one comes up on the car's own CarPlay page");
+    theirs = carplay_size || new_size > 0 ? 2 : 1;
+    new_size = 0;
+    put_back();
+    trying = 0; no_mark(L"full-try");                  /* our size is not there any more, so nothing can go down with it */
+  }
+  if (page && !kept) kept = leave_mark(L"theirs") | 1;
+}
+
 /* 1: DiPO.exe has been found, and is one that is known */
 static int find(u32 now)
 {
@@ -958,6 +997,7 @@ IN_RUN int run(const picture_way *way, u32 looked)
         if (phase >= WAITING) { turn_to(WAITING); end_live(LIVE_NO); }      /* there is nobody to give it back to */
         return 0;
       }
+      whose_page(now);
       if (again) once_more = again->due() == DUE_NOW;             /* the connected iPhone has the small size, and can connect once more */
     }
     map_beat(now, (int)is.session);
