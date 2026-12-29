@@ -24,6 +24,7 @@ void trace_watch(u32 now, int last);                   /* judges and writes; car
 static inline u32 screen_steps(u32 ms) { enum { REFRESHES = 60 }; return (ms * REFRESHES + 500) / 1000; }      /* how many refreshes of the screen that is */
 
 /* ---- carplay.c ---- */
+void carplay_crashed(void);                            /* the car's own size back, at once */
 void carplay_on(int place);                            /* PLACE_... Only in full view are touches passed on */
 int dipo_peek(u32 at, void *to, u32 n), dipo_poke(u32 at, const void *from, u32 n);      /* DiPO.exe's memory; its thread only */
 HANDLE dipo_process(void);
