@@ -57,7 +57,7 @@ app. `DiPO.exe` writes 0, 1 or 2 at `INPUT + 0x40` with each such word, so the c
 gone: not before one second, and after five in any case.
 
 An adapter in the iPhone's place, for CarPlay without a cable, does not wait to be asked. In a car with an IHU 3.2 it had the screen no later than a quarter of a second after it had connected,
-the menu switched to the car's own CarPlay page, and the app was ended. So while one connects and the app is in full view, `note_early()` notes the screen as the
+the menu switched to the car's own CarPlay page, and the app was ended. So while one connects and the app is on the screen, in full view or in its tile, `note_early()` notes the screen as the
 phone's, as `take()` does it, and opens the ring, as the stream begins with the only whole picture. An iPhone's first word takes that note back, and it is put there again until the phone is asked. The stream
 tells which of the two it is: if it runs without the phone having been asked, the picture is shown at once, and `DiPO.exe` is told that CarPlay is on the screen, as the menu does it after its own page has come.
 Its thread for touches begins with the first such word after the unit's start, and only after that word a popup of the car leaves the phone its screen. If the page is left meanwhile, the car takes the screen back; if the car's own CarPlay page is opened, the menu's word for

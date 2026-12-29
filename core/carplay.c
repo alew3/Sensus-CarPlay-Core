@@ -895,7 +895,7 @@ enum { SILENT_MS = 3000, OPENING_MOST_MS = 30000 };    /* pictures come and none
 /* ---- one that does not wait to be asked ----
  * An iPhone's first word after it has connected is that the car has the screen, and then it waits to be asked. An adapter in its place, for CarPlay without
  * a cable, takes the screen by itself: in a car no later than a quarter of a second after it had connected. DiPO.exe has the menu switch to its own CarPlay page
- * at that word, and 0.6 seconds later this app was ended. So while one connects and this page is in full view, the screen is noted as the phone's already, as
+ * at that word, and 0.6 seconds later this app was ended. So while one connects and this page is on the screen, the screen is noted as the phone's already, as
  * take() does it, and that word is no news. An iPhone's first word takes the note back. It is put there again until the phone is asked, as an adapter may say the
  * same before it takes the screen. Which of the two it is, the stream tells: it runs only while the phone has the screen. */
 static u32 noted_at, left_at;                          /* since when; 0: it is not. left_at: when it was taken back though one was connected */
@@ -913,7 +913,7 @@ static void not_shown(void)                            /* it has taken the scree
   left_at = 0; said = is.status;
   if (poke_word(is.screen + 0x1C, OWNER_PHONE)) car_takes();
 }
-enum { LEFT, ASKED, ENDS };                            /* this page is not in full view any more; the phone is asked now, which notes the same; the app ends */
+enum { LEFT, ASKED, ENDS };                            /* this page is not on the screen any more; the phone is asked now, which notes the same; the app ends */
 static void note_ends(int why)
 {
   if (!noted_at) return;
@@ -945,8 +945,8 @@ static __attribute__((noinline)) void note_early(u32 now)      /* in each round 
   if (!noted_at) {
     if (left_at) after_it(now);
     if (!connects) over = 0;
-    if (!connects || over || !other || is.stream || !wants || full != PLACE_FULL || !is.screen || word(is.screen + 0x1C) != OWNER_CAR) return;
-    LOG("[car] one connects while this app is in full view: the screen is noted as the phone's, as it may take it by itself");
+    if (!connects || over || !other || is.stream || !wants || !full || !is.screen || word(is.screen + 0x1C) != OWNER_CAR) return;
+    LOG("[car] one connects while this app is on the screen: that is noted as the phone's, as it may take it by itself");
     open_ring();                                       /* its stream begins with the only whole picture */
     noted_at = now | 1; left_at = shown = 0; said_so = 0;
   }
@@ -956,7 +956,7 @@ static __attribute__((noinline)) void note_early(u32 now)      /* in each round 
     if (!full || (int)(now - shown) > 3000) { over = full; note_ends(LEFT); }
     return;
   }
-  if (!connects || !other || !wants || full != PLACE_FULL) { note_ends(LEFT); return; }
+  if (!connects || !other || !wants || !full) { note_ends(LEFT); return; }
   if (word(is.screen + 0x1C) != OWNER_CAR) return;
   if (is.session == 4 && !said_so++) LOG("[car] its word is that the car has the screen, %u ms after it had connected", now - connected);
   poke_word(is.screen + 0x1C, OWNER_PHONE);
