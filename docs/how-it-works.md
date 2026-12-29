@@ -152,6 +152,15 @@ the changes below it has run in an XC40 too.
 * **Drawing** (`display.c`). The driver display's map is a layer of the unit's display chip. Its two addresses are led to memory of our own, and
   back at the end. The car goes on drawing its map, unseen.
 
+**No phone is told of a map after the app has gone.** The code stays in `DiPO.exe` until the head unit restarts, as the iPhone is connected with it. An adapter
+for CarPlay without a cable took the second screen for the first: it had the iPhone draw the middle screen in 640 × 384, which the car's own CarPlay page cannot
+show (in a car with an IHU 3.2). So the second screen is only offered while the app is there to take its pictures. The app says once a second that it is, and as the
+first thing at its end that it goes. If it was ended by force, the offer ends 15 seconds later. A phone that was told just before is still answered in full.
+A pulled cable does not end the stream inside `DiPO.exe`, so a phone that connects takes its port away: the next start does not show an old map for a new phone.
+
+**One answer for each connection.** `/info` names the second screen, and the answer to the first SETUP says that it may be used (`enabledFeatures`). An iPhone that got only the first of the two asked for no map
+and ended the session (in a car). It asks for SETUP first and for `/info` a tenth of a second later, but nothing says that it has to. So the first question of a connection decides, and the other one gets the same answer.
+
 **No picture may be left out.** The iPhone sends one whole picture by itself, the first. If it is gone, as when the app is opened while the iPhone is
 connected, `ask_for_key()` in `map.c` asks for another with `forceKeyFrame`. The screen's `uuid` has to be in `params`: beside the type, as
 Lysview 2.0 has it, the iPhone sends one of the middle screen, and CarPlay ended with that in a car
