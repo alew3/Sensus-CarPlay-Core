@@ -48,6 +48,13 @@ one, and fails if that is more than noted in [tests/speed.json](../tests/speed.j
 or you made it less, run it with `--accept` and commit `speed.json`. Another version of the compiler can change the counts too; they are noted with
 ziglang 0.17.1.
 
-It does not show pictures a second or the delay in a car. Look at the `[speed]` and `[delay]` lines of a log from the car for that.
+It does not show pictures a second or the delay in a car. Look at the `[speed]` and `[delay]` lines of a [log from the car](#logs-from-the-car) for that.
 
 To have it run before each push (about half a minute): `git config core.hooksPath .githooks`
+
+## Logs from the car
+
+Make a folder on a USB stick with the name that the app gives as `stick_logs` (`CarPlay-logs` in the example), and leave the stick in the car. Every ten
+seconds it gets what is new: `view-NNNN.log` of this run and of up to nine before it, and as `shared-<date>-<time>-….log` the older runs from the folder
+that all apps share, also those of an earlier version of the app. The same run can be there under both names. What the stick has already is not written
+again. The unit forgets the oldest run at each start, so have the stick in it from the first one.

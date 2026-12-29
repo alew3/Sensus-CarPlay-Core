@@ -27,7 +27,7 @@ extern "C" {
 /* ---- start ---- */
 typedef struct {
   const wchar_t *data;                                 /* a folder that your app may write to, with a \ at its end. It has to be there already */
-  const wchar_t *stick_logs;                           /* the logs are copied to a USB stick that has a folder of this name; 0: never */
+  const wchar_t *stick_logs;                           /* the logs are copied to a USB stick that has a folder of this name, the older ones of shared_logs too; 0: never */
   const wchar_t *shared_logs;                          /* the log also goes to \HDD3\homebrew\logs\<this name>\view.log, which other apps can read. Letters and digits; 0: never */
 } core_app;
 void core_start(const core_app *app);                  /* app has to stay where it is */
@@ -102,7 +102,7 @@ void dim_way(int chip);                                /* what decodes it. 0: th
 /* ---- touches ---- */
 void carplay_press(void);                              /* a finger has come down on the picture in full view; where, the core finds out itself */
 
-/* ---- the log: <data>out\view-NNNN.log, of the last three runs. %d %u %x %s %c, and %S for 16-bit text ---- */
+/* ---- the log: <data>out\view-NNNN.log, of this run and nine before it. %d %u %x %s %c, and %S for 16-bit text ---- */
 enum { LOG_ERROR, LOG_INFO, LOG_DETAIL };
 void log_line(int level, const char *f, ...);          /* from any thread, never waits for the disk. Nothing private belongs into it */
 void log_sync(void);                                   /* waits until all of it is on the disk, a second at most: before a step that may end badly */
