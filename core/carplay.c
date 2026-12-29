@@ -356,9 +356,10 @@ static void who_has(void)                              /* what the menu said las
 int look(void)                                         /* 0: DiPO.exe is not there any more */
 {
   static u32 told[4] = { 99, 99, 99, 99 };
+  static int refused;                                  /* this DiPO.exe cannot be written: then the page says that it is out of reach */
   u32 client;
   u8 stream = 0;
-  if (!peek(build->client, &client, 4)) return 0;
+  if (!peek(build->client, &client, 4)) { refused = 0; return 0; }      /* the next one may let us */
   is.client = client; is.settings = client ? word(client + build->settings) : 0; is.told = build->kind->told(client);
   if (is.settings) is.settings += 0x60;
   is.screen = word(build->screen); is.input = word(build->input);
@@ -372,7 +373,6 @@ int look(void)                                         /* 0: DiPO.exe is not the
     LOG("[car] iPhone %u, on the screen %u, owner %u, stream %u", told[0] = is.session, told[1] = is.status, told[2] = is.owner, told[3] = is.stream);
   await_word();
   int phone = is.session == 3 || is.session == 4;
-  static int refused;                                  /* then the page says that it is out of reach */
   int size = refused ? 0 : sizes();
   if (size < 0) refused = 1;
   if (refused) size = new_size = 0;
