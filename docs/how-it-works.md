@@ -34,6 +34,14 @@ The first iPhone after a start of the head unit is told the settings, which are 
 written, and before the iPhone connects. The core writes 748 × 856 pixels, 134 × 153 mm and 60 pictures a second. The settings also scale
 touches, so they always have to fit the iPhone that is connected at the moment.
 
+The car's own CarPlay page cannot show the larger picture. So both are the car's again as soon as the menu says "CarPlay" while the app is not in full
+view, also if the app goes on running behind that page, and ours once the app is opened or in full view again. An iPhone gets the size of the page that was used
+last; `data\theirs` keeps that for the app's next start. It keeps its size until it is connected again, so it has to be unplugged once after each change.
+
+An iPhone that connects while the app is closed comes up on the car's own CarPlay page, by itself. So once the app has had an iPhone and that is unplugged, the page that is open counts: if the app is
+closed for a second then, the next iPhone gets the car's size too, until the app is opened again. This is left out before the first iPhone, which may come late after the car's start, and while the camera
+or a call covers the app. It is not kept for the app's next start.
+
 How many pictures really come is up to the iPhone.
 
 ## 2. Getting the picture
