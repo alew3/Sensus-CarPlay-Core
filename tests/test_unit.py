@@ -18,7 +18,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 
 STORIES = ["show", "small", "menu", "popup", "jam", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again", "tile", "smalltile", "rival", "connecting", "wrongplaces", "show_new", "menu_new", "leave_new", "tile_new", "other_new", "connecting_new", "wrongplaces_new",
-           "map", "mapchip", "mapkeys", "mapslow", "mapother", "map_new", "mapdown", "maptries", "mapback", "mapwrong", "mapdeaf", "maptaken", "share", "shareknown", "shareother", "sharedown", "sharetwice", "early4", "direct", "directother", "directfew", "directstart", "sorting", "reverse", "reverse_call", "reverse_dark", "reverse_short", "reverse_end", "reverse_new", "lateword", "replug", "sametime", "lateend", "twice", "twice_word", "queuelock"]
+           "map", "mapchip", "mapkeys", "mapslow", "mapother", "map_new", "mapdown", "maptries", "mapback", "mapwrong", "mapdeaf", "maptaken", "share", "shareknown", "shareother", "sharedown", "sharetwice", "early4", "direct", "directother", "directfew", "directstart", "sorting", "reverse", "reverse_call", "reverse_dark", "reverse_short", "reverse_end", "reverse_none", "reverse_new", "lateword", "replug", "sametime", "lateend", "twice", "twice_word", "queuelock"]
 STORIES += [s + "_30" for s in ("plane", "small", "menu", "jam", "playerless", "lateend", "silent", "nothing", "gone", "stale", "other", "wrongplaces", "closed", "refused", "back", "busy", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again",
                                 "rival", "connecting", "nextphone", "away", "strange", "handed", "nolist", "toolate", "slow", "race", "race2", "covered", "coveredlong", "camerastream", "camerarace", "cameratwice", "camerafirst", "reverse", "reverse_call", "reverse_short", "reverse_end", "reverse_late", "reverse_twice", "reverse_left", "reverse_cross", "reverse_pending", "owner2", "reverse_gap", "reverse_jam", "reverse_popup", "camerahomesees", "camerahome", "camerahomeback", "camerahomecall", "camerahomeend", "camerahomeother", "camerahomeunplug", "saysno", "notjoined", "nokey", "opening", "twice", "notmade", "queuelock",
                                 "rejoin", "rejoinpause", "rejoinsilent", "rejoinmutekept", "rejoinagain", "rejoinagain2", "rejoinagain3", "rejoinagain4", "rejoinagain5", "rejoinagain6", "rejoinagain7", "rejoincall", "rejoinlost", "rejoinself", "rejoinpulled", "rejoinend", "rejoinyank", "rejoinlate", "rejoinjam", "rejointired", "rejoinmark", "rejoinmend", "rejoinmend2", "stillfull", "notfull", "beginjam", "beginlost", "crossed", "rejoincamera", "rejoinpending", "rejoincovered", "rejoinring", "rejoinonce", "rejoinoff", "rejoinother", "otherphone", "rejoinendjam",
@@ -1722,6 +1722,31 @@ def popup():
     Car.menu(6); advance(300); place(4); advance(500); Car.menu(5); advance(1300); place(3); Car.menu(1); advance(1500); check("a call comes: it is not over yet", props["lent"] == 1, props); Car.menu(6); advance(300); check("but then", props["lent"] == 2, props)
     place(4); Car.connect(); advance(1500); live(); advance(1000); Car.menu(5); advance(1300); place(3); advance(450); Car.menu(6); advance(300)
     check("the same with CarPlay on the screen", props["lent"] == 2, props); place(4); check("and CarPlay is in full view again", until(lambda: props["live"] == 2 and drawn.get("at") == place_of(10, 56, 748, 856), 5000) and not Car.asked_menu, (props, drawn, Car.asked_menu))
+
+
+def reverse_none():
+    """the camera with nothing plugged in. At its end the unit puts this app from full view on the home screen, a moment before the menu says what is there now (30 to 160 ms, five times of five in the logs of a car). The page
+    goes back to full view by itself after a loan of the screen, so it is told of one, as with CarPlay on the screen"""
+    start(); place(4); press(2, 1); advance(900)
+    def ends(*after, tile=True):                                    # the tile first, then the menu's word. The core looks four times a second, and so does the page
+        if tile: place(3); advance(50)
+        for v in after[:-1]: Car.menu(v); advance(250)
+        Car.menu(after[-1]); advance(600); return props["lent"]
+    def over(name): advance(1900); a = props["lent"]; advance(1200); check(name + ": for three seconds, and no longer", (a, props["lent"]) == (2, 0), (a, props))
+    for first, ms, name in ((0, 2500, "the camera"), (0, 20400, "the camera, for long"), (1, 9000, "a call"), (4, 5000, "a dark screen")):
+        for after in ((2, 6), (6,), (3,)):
+            Car.menu(first); advance(600); a = props["lent"]; advance(ms - 600); b = props["lent"]; said = ends(*after)
+            check("%s, and then %s: the page is told while it is there, and after it" % (name, after), (a, b, said) == (1, 1, 2), (a, b, said)); place(4); over(name); Car.menu(6); advance(600)
+    Car.menu(0); advance(250); check("a short look back", ends(6) == 2, props); place(4); over("a short look back")
+    place(3); advance(500); Car.menu(0); advance(3000); a = props["lent"]; check("opened in the tile: the page is told too, as it asks for full view only after that", (a, ends(6, tile=False)) == (1, 2), (a, props)); place(4); over("in the tile")
+    Car.menu(0); advance(2500); place(3); Car.menu(5); advance(1300); a = props["lent"]; check("a message comes right after it: not over yet, and then it is", (a, ends(6, tile=False)) == (1, 2), (a, props)); place(4); over("after that message")
+    Car.menu(5); advance(400); Car.menu(0); advance(2500); a = props["lent"]; check("the camera comes during a message", (a, ends(6)) == (1, 2), (a, props)); place(4); over("after a message")
+    press(2, 0); place(2); Car.menu(0); advance(3000); check("closed: nothing is said", (props["lent"], ends(6, tile=False)) == (0, 0), props); place(4); press(2, 1); advance(600)
+    check("nothing was said to the unit", not Car.says and not Car.asked_menu, (Car.says, Car.asked_menu))
+    pictured = lambda: until(lambda: props["live"] == 2 and drawn.get("at") == place_of(10, 56, 748, 856), 5000) and not Car.asked_menu
+    Car.menu(0); advance(1000); Car.connect(); until(lambda: props["car"] == 2, 3000); advance(450); press(2, 1); advance(1500); check("an iPhone comes while the camera is on: nothing is asked for", props["lent"] == 1 and props["live"] != 2 and not Car.asked_menu, (props, Car.asked_menu))
+    check("the camera is over", ends(6) == 2, props); place(4); press(2, 1); check("CarPlay comes, in full view", pictured(), (props, drawn, Car.asked_menu)); advance(4000); check("and so is that", props["lent"] == 0, props)
+    Car.menu(0); advance(1500); a = props["lent"]; Car.unplug(); advance(2000); b = props["lent"]; check("it is unplugged while the camera is on: that is there still", (a, b, ends(6)) == (1, 1, 2), (a, b, props)); place(4); press(2, 1); over("without an iPhone")
 
 
 def jam():

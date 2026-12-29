@@ -812,16 +812,25 @@ static __attribute__((noinline)) void put_back(void)   /* the app ends: the unit
 }
 
 /* A message of the car's takes full view away too: the one that comes as something is plugged in has put this app on the home screen eight times of eight (in a car with an IHU 3.2), and
- * CarPlay then came up in the small tile. So the page is told of it as of a loan, and goes back to full view by itself. The app's place changed while the message was there, each time */
+ * CarPlay then came up in the small tile. So the page is told of it as of a loan, and goes back to full view by itself. The app's place changed while the message was there, each time.
+ * The camera puts this app there too, just before its end (five times of five in that car). With CarPlay on the screen that is a loan. With nothing plugged in the page was told nothing, and the
+ * app stayed in the tile. So while it wants CarPlay shown it is told of the camera, a call and a dark screen then as well, also in the tile: it asks for nothing before they are over. On a 3.2 only:
+ * no log tells what the menu of a 3.0 says with no iPhone there */
 static void message(u32 now)                           /* after each look */
 {
+  enum { MESSAGE = 1, CAMERA };
   static int seen;
   if (carplay_lent == 2 && now - lent_over > 3000) carplay_lent = 0;
-  if (phase == LENT) { seen = 0; return; }
-  if (is.status == SAID_POPUP) { if (full == PLACE_FULL) seen = carplay_lent = 1; return; }
-  if (!seen || is.status == SAID_CAMERA || is.status == SAID_CALL || is.status == SAID_OFF) return;      /* the next one has the screen already: it is not over yet */
-  seen = 0; carplay_lent = is.status == SAID_CARPLAY ? 0 : 2;      /* the car's own CarPlay page was opened: that stays */
-  lent_over = now - 2000;                              /* a second is enough for this. Home, pressed within it, would lead back here too */
+  if (phase == LENT) { seen = its_way->under ? 0 : CAMERA; return; }
+  if (is.status == SAID_CAMERA || is.status == SAID_CALL || is.status == SAID_OFF) {      /* one that comes after a message has the screen already: that is not over yet */
+    if (!its_way->under && phase < WAITING && wants && (is_lent() || seen == CAMERA)) { seen = CAMERA; carplay_lent = 1; }      /* unplugged meanwhile: the screen is noted as the car's then */
+    return;
+  }
+  if (is.status == SAID_POPUP) { if (full == PLACE_FULL && !seen) seen = MESSAGE; if (seen) carplay_lent = 1; return; }
+  if (!seen) return;
+  carplay_lent = seen == MESSAGE && is.status == SAID_CARPLAY ? 0 : 2;      /* the car's own CarPlay page was opened: that stays. At the camera's end the menu says so now and then though nobody has */
+  lent_over = seen == MESSAGE ? now - 2000 : now;      /* a second is enough for a message. Home, pressed within it, would lead back here too */
+  seen = 0;
 }
 
 /* 1: DiPO.exe has been found, and is one that is known */
