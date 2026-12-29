@@ -15,8 +15,9 @@
  *   carplay_press();                     from your MouseArea's onPressed
  *   carplay_end();                       when your app ends: the unit gets its own size back
  *
- * Everything is C and may be called from the window's thread; none of it waits, except carplay_end (2 seconds at most; on a 3.0 it can take longer, as
- * the unit's display has to be put back, and up to two minutes if the app is closed just when the iPhone is to connect once more) and log_sync. */
+ * Everything is C and may be called from the window's thread; none of it waits, except carplay_end (a moment, or 2 seconds if DiPO.exe does not answer;
+ * on a 3.0 it can take longer, as the unit's display has to be put back, and up to two minutes if the app is closed just when the iPhone is to connect
+ * once more) and log_sync. */
 #pragma once
 #include <ihu/ihu.h>
 #ifdef __cplusplus
@@ -26,7 +27,7 @@ extern "C" {
 /* ---- start ---- */
 typedef struct {
   const wchar_t *data;                                 /* a folder that your app may write to, with a \ at its end. It has to be there already */
-  const wchar_t *stick_logs;                           /* the logs are copied to a USB stick that has a folder of this name; 0: never */
+  const wchar_t *stick_logs;                           /* the logs are copied to a USB stick that has a folder of this name, the older ones of shared_logs too; 0: never */
   const wchar_t *shared_logs;                          /* the log also goes to \HDD3\homebrew\logs\<this name>\view.log, which other apps can read. Letters and digits; 0: never */
 } core_app;
 void core_start(const core_app *app);                  /* app has to stay where it is */
@@ -42,7 +43,7 @@ extern volatile int carplay_link;
 extern volatile unsigned carplay_sum;                  /* the checksum of the unit's DiPO.exe once it has been read, also of one that is not known: show it with LINK_OTHER, as it is what has to be reported */
 extern volatile int carplay_size;                      /* the iPhone's picture. 0: the unit's own size; 1: large from the next connection on; 2: large; 3: the unit's own from the next connection on */
 enum { LIVE_NOT_BACK = -5, LIVE_NO_DECODER, LIVE_NO_PICTURE, LIVE_NO_ANSWER, LIVE_NO_RING, LIVE_NO, LIVE_ASKED, LIVE_YES, LIVE_REJOIN };
-extern volatile int carplay_lent;                      /* 1: the camera, a call or a dark screen has the screen; 2: for three seconds after that. The unit may bring the app back on the home screen */
+extern volatile int carplay_lent;                      /* 1: the camera, a call, a dark screen or a message of the car's has the screen; 2: for three seconds after that (one after a message). The unit may bring the app back on the home screen */
 extern volatile int carplay_live;                      /* LIVE_YES: there is a picture. Below 0: why it ended; carplay_show(1) tries once more.
                                                         * LIVE_REJOIN: the iPhone connects once more, see carplay_rejoin; LIVE_NOT_BACK: it did not come back, and has to be unplugged and connected */
 extern volatile int carplay_x, carplay_y, carplay_w, carplay_h;      /* the picture, and where it is in full view. carplay_w 0: there is none */
@@ -54,7 +55,7 @@ extern volatile int carplay_plane;
 /* ---- CarPlay ---- */
 void carplay_start(void);
 void carplay_under(void);                              /* once: your page is made for a picture that lies under it, see carplay_plane. Without it an IHU 3.0 is LINK_OTHER, and nothing is changed there */
-void carplay_resize(void);                             /* the large size from the next connection on. carplay_start does it too, unless the last start ended badly */
+void carplay_resize(void);                             /* the large size from the next connection on. carplay_start does it too; if the last start ended badly, only once an iPhone has been unplugged */
 /* 1: an iPhone that was connected before your app was opened, and so has the unit's own size, is made to connect once more without being unplugged. It takes about
  * 10 seconds; not during a call. Off until you ask for it. Only for an IHU 3.0: nothing happens on another. It has the car's CarPlay program end and begin the
  * iPhone's session. If that goes wrong, carplay_live is LIVE_NOT_BACK. */
@@ -82,7 +83,8 @@ extern volatile unsigned video_pictures, screen_drawn; /* how many have been dec
  * stutter, freeze or stop CarPlay, and the unit may restart. It is there from the iPhone's next connection on, in the place of the car's own map,
  * which the driver has to have on show there. The middle screen comes first: when it falls behind, the map is turned off by itself. ---- */
 enum {
-  DIM_TOO_SLOW = -5,                                   /* the middle screen fell behind: off until the iPhone's next connection */
+  DIM_MIXED_UP = -6,                                   /* as DIM_NOT_THIS, but the adapter cannot be told from an iPhone: the map is off for all, and CarPlay right from its next connection on */
+  DIM_TOO_SLOW,                                        /* the middle screen fell behind: off until the iPhone's next connection */
   DIM_NO_DECODER,
   DIM_OTHER,                                           /* this unit has another DiPO.exe or DipoClient.dll than those it was made for. Nothing was changed */
   DIM_CLOSED,                                          /* DiPO.exe cannot be written */
@@ -90,7 +92,8 @@ enum {
   DIM_OFF, DIM_WAITS,                                  /* WAITS: for an iPhone */
   DIM_REPLUG,                                          /* the iPhone was connected before: unplug it and connect it again */
   DIM_ASKED, DIM_NONE,                                 /* NONE: this iPhone sends no map */
-  DIM_LIVE
+  DIM_LIVE,
+  DIM_NOT_THIS                                         /* an adapter in the iPhone's place that takes this screen for the middle one. CarPlay is small until it connects anew; from then on it is told of one screen. An iPhone has its map as ever */
 };
 extern volatile int dim_state, dim_rate, dim_chip;
 extern volatile int carplay_route;                     /* who guides a route: 0 nobody, 1 the iPhone, 2 the car's own navigation. Only one can: the one that starts ends the other's */
@@ -100,7 +103,7 @@ void dim_way(int chip);                                /* what decodes it. 0: th
 /* ---- touches ---- */
 void carplay_press(void);                              /* a finger has come down on the picture in full view; where, the core finds out itself */
 
-/* ---- the log: <data>out\view-NNNN.log, of the last three runs. %d %u %x %s %c, and %S for 16-bit text ---- */
+/* ---- the log: <data>out\view-NNNN.log, of this run and nine before it. %d %u %x %s %c, and %S for 16-bit text ---- */
 enum { LOG_ERROR, LOG_INFO, LOG_DETAIL };
 void log_line(int level, const char *f, ...);          /* from any thread, never waits for the disk. Nothing private belongs into it */
 void log_sync(void);                                   /* waits until all of it is on the disk, a second at most: before a step that may end badly */

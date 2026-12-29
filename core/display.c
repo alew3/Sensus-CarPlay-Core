@@ -387,7 +387,7 @@ static DWORD show_thread(void *unused)
     unsigned newest = map_pictures;
     int w = 0, h = 0;
     if (!(y = map_look(&uv, &w, &h))) { if (buffers || aside.on) put_back(); Sleep(100); continue; }
-    if (seen != newest && t - last >= (u32)map_gap() && t - last >= 2 * cost && video_room() > 18) { number++; last = t; seen = newest; }
+    if (seen != newest && t - last >= (u32)map_gap() && t - last >= 2 * cost && video_waits() < 6) { number++; last = t; seen = newest; }
     int n = planes(p, 0);
     for (int i = 0; i < n; i++) {
       if (p[i].middle || !p[i].kind || (p[i].hidden && aside_never)) continue;      /* a hidden one painted over would show the car's own map at every change */
@@ -442,6 +442,22 @@ static DWORD show_thread(void *unused)
   return 0;
 }
 
+/* An app that was ended by force with the map on show leaves the layer led aside: the driver has its last picture until a map comes once more. So
+ * the next start gives it back at once. 0: to be tried again, as the car hides the layer just now, or show_thread() is at work, which does the same
+ * by itself, and what is led aside then is our own. Both are called on one thread, display_show(1) and this. 1: done, or it cannot be done here */
+int display_left(void)
+{
+  static plane p[MOST_PLANES];
+  static int can;
+  if (display_state > 0) return 0;
+  if (!can) can = dll_load("libomxr_core.dll") ? 1 : -1;      /* see display_show. Once only, as each time is a line in the log */
+  if (can < 0) return 1;
+  int seen = 0, n = planes(p, 0);
+  if (!du) return 1;                                   /* the chip cannot be read */
+  for (int i = 0; i < n; i++) if (!p[i].middle) { seen = 1; if (p[i].kind == ARGB8888 && !GROUP[p[i].out] && !p[i].also) led_before(&p[i], (p[i].bytes + 4095) & ~4095u); }
+  return seen;
+}
+
 void display_show(int what)                            /* 0: off, 1: the iPhone's map */
 {
   if (!what) { wanted = 0; return; }
@@ -449,5 +465,6 @@ void display_show(int what)                            /* 0: off, 1: the iPhone'
   if (!dll_load("libomxr_core.dll")) { display_state = DISPLAY_NONE; return; }      /* an IHU 3.0: another chip, whose addresses are not these. Nothing of it is touched */
   wanted = what;
   display_state = what;
-  if (!thread_start("driver display", show_thread, (void *)what, 0, 252)) display_state = DISPLAY_NONE;
+  HANDLE t = thread_start("driver display", show_thread, (void *)what, 0, 252);
+  if (t) CloseHandle(t); else display_state = DISPLAY_NONE;      /* it goes on without its handle. One is started each time that the map comes */
 }

@@ -3,10 +3,11 @@
  * From Lysview 2.0 by Zephyre195. Changed for this core: 60 pictures a second can be asked for, the middle screen keeps its own 60, and the map is
  * turned off when the middle screen falls behind beside it (dim_watch).
  *
- * Everything runs on carplay.c's thread and is in memory only: when the unit restarts, it is as it was. The code stays in DiPO.exe when
- * the app ends, as the iPhone is connected with it; the next start finds it there. Before anything is written, the places of DipoClient.dll
+ * Everything runs on carplay.c's thread and is in memory only: when the unit restarts, it is as it was. The code stays in DiPO.exe when the app ends,
+ * as the iPhone is connected with it, but asks no other for a map (map_leave); the next start finds it there. Before anything is written, the places of DipoClient.dll
  * that it depends on are compared with those of an IHU 3.2. If the iPhone cannot connect with it three times, or the unit went
- * down twice right after it had connected, it is turned off by itself. Nothing of this runs before dim_map() is called. */
+ * down twice right after it had connected, it is turned off by itself. An adapter that takes the second screen for the first is told of one screen (map_middle).
+ * Nothing of this runs before dim_map() is called. */
 #include "internal.h"
 #include "h264.h"
 #include "inside.h"
@@ -15,6 +16,7 @@ volatile int dim_state, dim_rate;                      /* DIM_..., and what was 
 static volatile int on, changed;                       /* from the page */
 static int stream_now(void);
 static int strikes, slow;                              /* see dim_watch */
+static int look_back;                                  /* the map was on at the last start, see display_left */
 enum { MAP_W = 640, MAP_H = 384 };                     /* the rows of the driver display that can be seen, in whole blocks of 16 */
 /* What can be seen of it between the gauges, measured on a photo of the test colours: 463 of the 640 dots at the narrowest place, in the middle. An
  * iPhone puts the turn card at the side from 660 * 0.153 mm / (115 mm / 640) = 562 dots on, and above the map only if 0.3 of the height is more than
@@ -34,6 +36,10 @@ static const struct { u32 at, words; } CODE[] = {
  * middle of the map away from that (0.10.1, in a car); it keeps room for the column even where no card is shown. */
 static const char URL[] = "maps:/car/instrumentcluster?showETA=yes&maneuverLayout=topAligned";      /* the map with the next turn */
 
+/* what one that connects may say of itself, see who_is() in inside.c. Of the first three their number counts too */
+static const char *const WORDS[INSIDE_WORDS] = { "sourceVersion", "osVersion", "osBuildVersion", "model", "name", "osName", "deviceID", "macAddress", "sessionUUID", "timingPort", "timingProtocol", "timingPeerInfo",
+  "ekey", "eiv", "et", "features", "extendedFeatures", "enabledFeatures", "supportedFeatures", "groupUUID", "sessionCorrelationUUID", "statsCollectionEnabled", "keepAliveLowPower", "isScreenMirroringSession" };
+
 static u32 there, lib, tried;                          /* where our memory is in DiPO.exe, and its library; when it was last looked for */
 static struct { u32 infos, sessions, setups, asked, came, ended, bad, port, error, sealed; } is, was;
 #define AT(what) (there + (u32)__builtin_offsetof(inside, what))
@@ -50,16 +56,28 @@ static int known(void)
   return sum == CODE_SUM;
 }
 
+static int unseen;                                     /* the phone that is connected came while the server had the library's own pointers, or an older version's: nothing is known of it */
+/* Does this pointer lead to what another version of this file has put there? The app was updated, and the unit has not restarted since. */
+static int older(u32 hook)
+{
+  u32 thunk[4] = { 0 }, magic = 0;
+  return dipo_peek(hook, thunk, 16) && thunk[0] == 0xE59FC000 && dipo_peek(thunk[2], &magic, 4) && magic >> 8 == INSIDE_MAGIC >> 8;
+}
+
 /* The unit ends its CarPlay library when the iPhone is unplugged and sets it up again for the next one, with a new server that has the library's
- * own pointers: they are changed again each time. 1: they lead to us; 0: there is no server now, or it is not ready */
+ * own pointers: they are changed again each time. An adapter that stays plugged in keeps its server, and with it an older version's pointers, so those
+ * are changed too. 1: they lead to us; 0: there is no server now, or it is not ready */
 static int attach(void)
 {
   static const u32 none = 0;
   u32 client = 0, server = 0, hook[3] = { 0 }, copy = AT(thunk[HOOK_INFO]), session = AT(thunk[HOOK_SESSION]);
   if (!dipo_peek(lib + CLIENT_AT, &client, 4) || !client || !dipo_peek(client, &server, 4) || !server || !dipo_peek(server + SERVER_COPY, hook, 12)) return 0;
   if (hook[0] == copy && hook[2] == session) return 1;
+  if (older(hook[0])) hook[0] = copy;
+  if (older(hook[2])) hook[2] = session;
   if ((hook[0] != lib + COPY_AT && hook[0] != copy) || (hook[2] != lib + SESSION_AT && hook[2] != session)) return 0;
   if (!dipo_poke(AT(key_wanted), &none, 4) || !dipo_poke(server + SERVER_SESSION, &session, 4) || !dipo_poke(server + SERVER_COPY, &copy, 4)) return 0;
+  unseen = 1;
   LOG("[map] in place, in the server at %x", server);
   return 1;
 }
@@ -77,6 +95,9 @@ static int install(void)                               /* 1: it is there; 0: not
     if (thunk[0] == 0xE59FC000 && head[0] == INSIDE_MAGIC && head[2] == lib) { there = thunk[2]; LOG("[map] it is in DiPO.exe already, at %x", there); return 1; }
     if (thunk[0] != 0xE59FC000 || head[0] >> 8 != INSIDE_MAGIC >> 8) { LOGE("[map] another program is there already"); return DIM_OTHER; }
     LOG("[map] an older one is in DiPO.exe, it is replaced");      /* its memory is left alone: the iPhone may be using it */
+  } else {                                             /* the iPhone was unplugged after an earlier start had ended: nothing leads to our memory any more, but it is still there */
+    u32 was_at = noted(L"map-at", 0), head[3] = { 0 };
+    if (was_at && dipo_peek(was_at, head, 12) && head[0] == INSIDE_MAGIC && head[2] == lib) { there = was_at; LOG("[map] it is in DiPO.exe still, at %x", there); return 1; }
   }
   HANDLE core = dll_load("coredll.dll"), ws = dll_load("ws2.dll"), dipo = dipo_process();
   void *(*get)(HANDLE, void *, DWORD, DWORD, DWORD) = dll_function(core, "VirtualAllocEx");
@@ -89,6 +110,7 @@ static int install(void)                               /* 1: it is there; 0: not
   inside *p = (inside *)(void *)mine;
   if (!get || !flush || !mine || !back) return DIM_CLOSED;
   for (int i = 0; i < DOES; i++) if (!(p->does[i] = (u32)dll_function(i < DO_ACCEPT ? core : ws, DOES_NAME[i]))) return DIM_CLOSED;
+  if (!(p->clock = (u32)dll_function(core, "GetTickCount"))) return DIM_CLOSED;
   u32 at = (u32)get(dipo, 0, all, 0x3000, 0x40);       /* MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE */
   if (!at) { LOGE("[map] no memory in DiPO.exe, error %u", GetLastError()); return DIM_CLOSED; }
   p->magic = INSIDE_MAGIC; p->bytes = all; p->lib = lib;
@@ -106,12 +128,13 @@ static int install(void)                               /* 1: it is there; 0: not
   fmt(p->key_x, sizeof p->key_x, "originXPixels"); fmt(p->key_y, sizeof p->key_y, "originYPixels"); fmt(p->show, sizeof p->show, "showUI");
   fmt(p->id, sizeof p->id, "b8000000-5056-4d41-8000-0000000000b8");
   fmt(p->url, sizeof p->url, "%s", URL);
+  for (int i = 0; i < INSIDE_WORDS; i++) fmt(p->words[i], sizeof p->words[i], "%s", WORDS[i]);
   memcpy(mine + data, (const void *)from, code);
   LOG("[map] going into DiPO.exe: %u bytes of code, all of it %u KB at %x; the library at %x", code, all >> 10, at, lib);
   if (!dipo_poke(at, mine, front) || !dipo_peek(at, back, front) || memcmp(mine, back, front)) { LOGE("[map] it did not arrive whole"); return DIM_CLOSED; }
   flush(dipo, (void *)at, front);
   ihu_free(mine); ihu_free(back);
-  there = at;
+  there = at; noted(L"map-at", at);
   attach();
   return 1;
 }
@@ -229,17 +252,64 @@ static void take(u32 now)
 
 static void stop(void) { if (running) map_stop(); running = 0; }
 
+static int stream, active, told, lost;                 /* the iPhone sends; `on` has reached DiPO.exe; the rate it was told, -1: none; it was unplugged while it sent */
+/* ---- adapters that mix up the two screens ----
+ * An adapter in the iPhone's place, for CarPlay without a cable, can take the second screen for the first. It then has the iPhone draw the middle screen in the
+ * map's size, whatever size that one is told, and never asks for the map: a small picture here, and a torn one on the car's own CarPlay page, which expects
+ * its own size (both seen in a car). No iPhone is told that size for its middle screen. So what such an adapter says of itself is kept, and from its next connection on it
+ * is told of one screen, while an iPhone, or an adapter that asks for the map, has the map as ever. */
+static struct { u32 who, left_out, has, number[INSIDE_NUMBERS], from_mac; } it;      /* who is connected */
+typedef char it_check[__builtin_offsetof(inside, from_mac) - __builtin_offsetof(inside, who) + 4 == sizeof it ? 1 : -1];
+static u32 not_for[INSIDE_KNOWN], asks_for_map;        /* those that are kept, the newest first; one that did ask for the map */
+static int mixes(void) { u32 n = 0; return !unseen && dipo_peek(AT(mixed), &n, 4) && n && n == is.sessions; }      /* the one that is connected has mixed them up, perhaps before this start of the app */
+static void known_ones(int keep)
+{
+  for (int i = 0; i < INSIDE_KNOWN; i++) {
+    wchar_t name[16];
+    wsprintfW(name, L"map-not-%d", i);
+    if (!keep) not_for[i] = noted(name, 0); else if (not_for[i]) noted(name, not_for[i]); else keep_mark(name, 0);
+  }
+}
+static int no_map_for(u32 who, int from_now_on)        /* 0: there is nothing to know it by */
+{
+  int n = 0;
+  u32 all[INSIDE_KNOWN + 1] = { 0 };
+  if (from_now_on) all[n++] = who;
+  for (int i = 0; i < INSIDE_KNOWN; i++) if (not_for[i] && not_for[i] != who) all[n++] = not_for[i];
+  memcpy(not_for, all, sizeof not_for);
+  known_ones(1);
+  return dipo_poke(AT(not_for), not_for, sizeof not_for);
+}
+/* It waits to be asked for its screen, as an iPhone does, and no adapter that was seen: so it only says the same of itself as one of those.
+ * `it` is the one that is connected only while the map is on: without that nobody puts our pointers into a new server, and what is there is of the one before (in a car the adapter was forgotten so) */
+void map_iphone(void)
+{
+  if (!there || !on || unseen || !dipo_peek(AT(who), &it, sizeof it) || !it.left_out) return;
+  LOG("[map] this one waits to be asked for its screen, as an iPhone: it is told of the map from its next connection on");
+  it.left_out = 0; told = -1;
+  no_map_for(it.who, 0);
+}
+
 /* ---- */
 static void give_up(int why) { LOGE("[map] turned off: %d", why); stop(); on = 0; dim_state = why; map_mark(0); }
 
-static int stream, active, told, lost;                 /* the iPhone sends; `on` has reached DiPO.exe; the rate it was told, -1: none; it was unplugged while it sent */
 static int stream_now(void) { return stream; }
+static int here(u32 yes)                               /* a sign of life, without which no iPhone is told of the second screen: see heard() in inside.c */
+{
+  u32 time = yes ? GetTickCount() | 1 : 0;
+  return dipo_poke(AT(on), &time, 4);
+}
+/* The app ends, and the car's own CarPlay page may come up: whoever connects from now on is told of one screen, as without this app. A phone that was told of two
+ * just before is answered all the same. */
+void map_leave(void) { if (there) here(0); }
 static int tell(u32 want)                              /* what the next iPhone is to be told */
 {
   u32 rate = (u32)dim_rate;
   char url[sizeof ((inside *)0)->url] = { 0 };
+  static int read;
+  if (!read) { read = 1; known_ones(0); }
   fmt(url, sizeof url, "%s", URL);
-  return dipo_poke(AT(url), url, sizeof url) && dipo_poke(AT(fps), &rate, 4) && dipo_poke(AT(on), &want, 4);
+  return dipo_poke(AT(url), url, sizeof url) && dipo_poke(AT(fps), &rate, 4) && dipo_poke(AT(not_for), not_for, sizeof not_for) && here(want);
 }
 
 int map_gap(void) { return dim_rate > 30 ? 15 : 30; }  /* ms from one picture on the driver display to the next, at least: its chip takes over a new one 60 times a second */
@@ -252,14 +322,13 @@ static void step_aside(const char *why)
   if (!slow++) { LOGE("[map] the middle screen falls behind beside it (%s): not drawn any more", why); display_show(0); }
   else { LOGE("[map] and still does (%s): not decoded any more either", why); stop(); over = 1; }
 }
-/* at once: pictures of the middle screen wait for their decoder, which loses them, and with them the stream, when 24 do. Not in its first three
- * seconds, as they wait there until the decoder is open */
+/* at once: pictures of the middle screen wait for their decoder. Not in its first three seconds, as they wait there until the decoder is open */
 static void look_at_middle(u32 now)
 {
   static u32 live_since, full_since;
   if (carplay_live != LIVE_YES) { live_since = full_since = 0; return; }
   if (!live_since) live_since = now | 1;
-  if (!stream || slow > 1 || now - live_since < 3000 || video_room() >= 14) { full_since = 0; return; }
+  if (!stream || slow > 1 || now - live_since < 3000 || video_waits() <= 10) { full_since = 0; return; }
   if (!full_since) full_since = now | 1;
   if ((int)(now - full_since) >= (slow ? 300 : 100)) { full_since = 0; step_aside("its pictures wait"); }
 }
@@ -287,6 +356,8 @@ void map_beat(u32 now, int session)                    /* session: 3, 4: an iPho
 {
   static u32 looked, taken, drawn_at, tries_at, held, since, attached;
   static int tries, phone_was;
+  static u32 looked_back;
+  if (look_back && now - looked_back >= 1000) { looked_back = now; look_back = !display_left(); }
   if (changed) {
     changed = 0; tries = 0; slow = slow > 1 ? slow : 0; strikes = 0;
     if (there) tell((u32)on);
@@ -312,10 +383,13 @@ void map_beat(u32 now, int session)                    /* session: 3, 4: an iPho
   if (now - attached >= 30) { attached = now; attach(); }
   if (!active) {
     if (!dipo_peek(AT(infos), &is, sizeof is) || !tell(1)) { map_gone(); return; }
-    was = is; active = 1; since = now; lost = 0;
-    stream = is.came != is.ended;                      /* turned on again, or the app was started anew, while it is sent */
+    if (!dipo_peek(AT(who), &it, sizeof it)) return;
+    was = is; active = 1; since = now; lost = !is.port;      /* no port: whoever sent what is there has gone, and the phone that is there now has asked for no map */
+    stream = is.came != is.ended && !lost;             /* turned on again, or the app was started anew, while it is sent */
     if (stream) begin(now); else told = -1;
   }
+  static u32 here_at;
+  if (now - here_at >= 1000) { here_at = now; here(1); }
   int phone = session == 3 || session == 4;
   if (phone_was && !phone) {                           /* a pulled cable does not end the stream inside: it waits on */
     static const u32 no = 0;
@@ -329,6 +403,14 @@ void map_beat(u32 now, int session)                    /* session: 3, 4: an iPho
     if (!dipo_peek(AT(infos), &is, sizeof is)) return;
     if (memcmp(&is, &was, sizeof is))
       LOG("[map] told %u times, connected %u, asked for streams %u, for the map %u; the stream has come %u, ended %u; port %u, kind of key %u, bad %u, error %x", is.infos, is.sessions, is.setups, is.asked, is.came, is.ended, is.port, is.sealed, is.bad, is.error);
+    if (is.sessions != was.sessions || is.setups != was.setups) {
+      u32 then = it.who;
+      unseen = 0;
+      if (dipo_peek(AT(who), &it, sizeof it) && (it.who != then || is.sessions != was.sessions))
+        LOG("[map] who connects is %x: words %x, numbers %u %u %u%s%s", it.who, it.has, it.number[0], it.number[1], it.number[2], it.from_mac ? ", an address as Linux makes it" : "",
+            it.left_out ? ": known to mix up the two screens, so it is told of one" : "");
+    }
+    if (is.asked != was.asked) asks_for_map = it.who;
     if (is.infos != was.infos) {
       told = dim_rate; since = now;
       map_trying(1);
@@ -341,7 +423,7 @@ void map_beat(u32 now, int session)                    /* session: 3, 4: an iPho
     if (!stream) stop();
     was = is;
     int live = stream && frames && !need_key && !map_failed && !slow;
-    dim_state = stream && map_failed ? DIM_NO_DECODER : slow ? DIM_TOO_SLOW : !phone && !stream ? DIM_WAITS : told != dim_rate || (stream && over) ? DIM_REPLUG : live ? DIM_LIVE : (stream && wants_key) || now - since < 20000 ? DIM_ASKED : DIM_NONE;
+    dim_state = phone && !unseen && (it.left_out || mixes()) ? DIM_NOT_THIS : stream && map_failed ? DIM_NO_DECODER : slow ? DIM_TOO_SLOW : !phone && !stream ? DIM_WAITS : told != dim_rate || (stream && over) ? DIM_REPLUG : live ? DIM_LIVE : (stream && wants_key) || now - since < 20000 ? DIM_ASKED : DIM_NONE;
     if (live && display_state <= 0 && (display_state != DISPLAY_NONE || !drawn_at || now - drawn_at > 10000)) { drawn_at = now | 1; display_show(1); }
     if (!live && display_state == DISPLAY_MAP) display_show(0);
     numbers(now);
@@ -351,7 +433,32 @@ void map_beat(u32 now, int session)                    /* session: 3, 4: an iPho
   ask_for_key(now, session);
 }
 
+void map_middle(int w, int h)                          /* the middle screen's picture has come, in this size: see "adapters that mix up the two screens" */
+{
+  if (!there || w != MAP_W || h != MAP_H) return;
+  if (mixes()) return;                                 /* noticed already: it draws in that size until it connects anew */
+  LOGE("[map] the middle screen comes in the map's size, %dx%d: an adapter that mixes up the two", w, h);
+  if (on) map_trying(0);                               /* it has connected */
+  if (unseen || !dipo_peek(AT(infos), &is, sizeof is) || !dipo_peek(AT(who), &it, sizeof it) || !it.who) return;      /* told by the version before this one: its next connection says who it is */
+  static u32 before;                                   /* `sessions` when the last one was noticed */
+  const char *why = before && is.sessions == before + 1 ? "the one before it said something else" : it.who == asks_for_map ? "one that asks for the map says the same" : 0;
+  for (int i = 0; i < INSIDE_KNOWN; i++) if (not_for[i] == it.who) why = "it is known already, and was told of the second screen all the same";
+  before = is.sessions;
+  if (!why && no_map_for(it.who, 1)) {
+    dipo_poke(AT(mixed), &is.sessions, 4);
+    LOG("[map] %x is told of one screen from its next connection on", it.who);
+    return;
+  }
+  if (!on) return;
+  LOGE("[map] what it says of itself is of no use: %s", why);
+  tell(0); active = 0;
+  give_up(DIM_MIXED_UP);
+}
+
 void map_gone(void) { stop(); stream = active = 0; there = 0; tried = 0; if (on) dim_state = DIM_WAITS; }      /* DiPO.exe has ended, and with it all that was in it */
+/* An orderly end: the unit did not go down, so no mark may tell the next start that it did. The map's decoder takes its own away as it closes, and
+ * map_closed() waits for that only if it has been stopped. */
+void map_end(void) { stop(); map_trying(0); map_asking(0); }
 void dim_map(int rate)
 {
   if (rate) dim_rate = rate > 30 ? 60 : 30;
@@ -359,4 +466,4 @@ void dim_map(int rate)
   no_asking = 0; keep_mark(L"key-bad", 0);             /* chosen anew: it may be tried again */
 }
 void dim_way(int chip) { dim_chip = chip != 0; keep_mark(L"map-chip", dim_chip); }      /* from the next connection on: another decoder would need a whole picture */
-void map_was_on(int rate) { no_asking = has_mark(L"key-bad"); dim_rate = rate; dim_state = DIM_WAITS; on = 1; changed = 1; }
+void map_was_on(int rate) { look_back = 1; no_asking = has_mark(L"key-bad"); dim_rate = rate; dim_state = DIM_WAITS; on = 1; changed = 1; }

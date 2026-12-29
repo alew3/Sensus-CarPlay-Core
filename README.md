@@ -79,10 +79,11 @@ Read `carplay_link`, `carplay_size` and `carplay_live` to tell the user how thin
 * **One app at a time.** Only the first app on this core that runs has CarPlay. The others get `LINK_RIVAL` until it has ended. Lysview is
   recognised too.
 * **One size for each connection.** The iPhone lays CarPlay out for the size it was told when it connected. So the tile shows the lower
-  part of the full view, and an iPhone that was connected before your app was opened stays at 748 × 480 until it is connected again. On an IHU 3.0
+  part of the full view, and an iPhone that was connected before your app was opened stays at 748 × 480 until it is connected again. The same goes for
+the way back: the car's own CarPlay page needs an iPhone that was connected after that page had been opened. On an IHU 3.0
   the core can do that without the cable, in about 10 seconds: `carplay_rejoin(1)`. [How](docs/how-it-works.md#connecting-once-more-without-unplugging).
 * **Nothing is changed for good.** Everything is in memory, and a restart of the head unit brings back the car's own size. If the head unit
-  goes down within a minute of a start, the next start leaves the size alone.
+  goes down within a minute of a start, the next start leaves the size alone until the iPhone has been unplugged.
 * **You are responsible** for what your app shows to somebody who is driving, and for the law where it is used.
 
 ### IHU 3.0
@@ -130,7 +131,7 @@ Look through a log before you post it.
   display ([Lysview 2.0](https://github.com/Zephyre195/lysviewv2.0)). This repository continues its history.
 * **aaayd**, [SPAppstore](https://github.com/aaayd/SPAppstore), SensusAuto and SensusMirror: the decoder, the drawing, the window and the log.
 * **Salru13** and **KxP**, [Android Auto+](https://github.com/aaayd/SensusAndroidAutoPlus): the filters and the video plane of an IHU 3.0.
-* **mazzarin**: CarPlay on an IHU 3.0, and from [Mjolnir](https://github.com/mazzarin/sensus-apps) the thread that draws up to 60 pictures a second there.
+* **mazzarin**: CarPlay on an IHU 3.0, and from [Mjolnir](https://github.com/mazzarin/sensus-apps) the thread that draws up to 60 pictures a second there, even steps, and the way straight into the display.
 * **kaamo5**, [Lysview](https://github.com/kaamo5/lysviewv2.0): the addresses of `D9E75D0D`, and how an IHU 3.0 lets the iPhone have the screen.
 * **zengchao0215**: the addresses of `0F5D5C05` ([Lysview, pull request 2](https://github.com/Lystic317/lysviewv2.0/pull/2)).
 * **sls13n**, [sensus-capture](https://github.com/sls13n/sensus-capture): research on the Qt interface, and the width that the decoder has to be told.

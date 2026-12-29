@@ -16,6 +16,7 @@ static int ask(int what, int a, int b, int c, int d, int e, int f)
   return x->answer;
 }
 int graph30_open(int w, int h, int from, int wide, int pw, int ph) { return ask(OPEN, w, h, from, wide, pw, ph); }
+void graph30_times(unsigned came, unsigned due) { (void)came; (void)due; }
 void graph30_give(const unsigned char *p, unsigned n) { ask(GIVE, (int)p, (int)n, 0, 0, 0, 0); }
 int graph30_close(void) { return ask(CLOSE, 0, 0, 0, 0, 0, 0); }
 int graph30_state(void) { return ask(STATE, 0, 0, 0, 0, 0, 0); }

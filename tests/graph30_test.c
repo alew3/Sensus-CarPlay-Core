@@ -4,6 +4,7 @@
  *
  * By Salru13 and KxP, for Android Auto+ (https://github.com/aaayd/SensusAndroidAutoPlus), changed for CarPlay. */
 #include "../core/graph30.c"
+#include "../core/ways.c"
 #include <stdio.h>
 #include <stdarg.h>
 
@@ -24,7 +25,8 @@ void log_line(int level, const char *f, ...)
   if (strlen(said) + strlen(t) + 2 < sizeof said) { strcat(said, t); strcat(said, "\n"); }
 }
 static char path[1 << 14];                             /* what trace.c would be told */
-void trace(int what) { size_t n = strlen(path); if (n + 2 < sizeof path) { path[n] = "cioxdsfwlL"[what]; path[n + 1] = 0; } }
+static volatile int came_back;                         /* from the decoder: that is told beside what the thread that draws tells, so its place is not known */
+void trace(int what) { size_t n = strlen(path); if (n + 2 < sizeof path) { if (what == PATH_BACK) { came_back++; return; } if (what == PATH_UNEVEN) return; path[n] = "cioxdsfwlLbyD"[what]; path[n + 1] = 0; } }
 static size_t synced;                                 /* how much of `said` was on the disk */
 void log_sync(void) { synced = strlen(said); }
 int fmt(char *out, int cap, const char *f, ...) { va_list a; va_start(a, f); int n = vsnprintf(out, (size_t)cap, f, a); va_end(a); return n; }
@@ -276,7 +278,7 @@ static DWORD WINAPI hold_renderer_lock(void *unused)
 #define PLACE() graph30_place(10, 56, 748, 856)
 #define SHOWN() (CARPLAY(), PLACE(), n = settings_of(748, 856), graph30_give(stream, (u32)n), picture(1), until_state(G30_PICTURE, 3000))
 #define GIVEN(x) (picture_address + (u32)((x) - 1) * STEP_BYTES)
-#define ALL_BACK() (!samples_out() && !refs() && !W.com && !drawers && !waiting && !inside && !drawing)
+#define ALL_BACK() (!samples_out() && !refs() && !W.com && !drawers && !waiting && !older && !inside && !drawing)
 
 static int one_waits(int ms)                           /* one is being drawn, for so long, and a newer one waits */
 {
@@ -335,9 +337,139 @@ static void own_thread(void)
   state = G30_NONE; blocks = 0; file_there = left_behind = 0; the_mode = 2; fresh(); check("and the next one is as good as new", SHOWN() && graph30_state() == G30_PICTURE && drawers == 1 && graph30_close() && ALL_BACK());
 }
 
+/* ---- direct.c, which has a test of its own: here it only says how it was asked ---- */
+volatile int direct_state;
+static volatile int begins, ends;                      /* once each for each thread that draws, before the first picture and after the last */
+static struct { volatile int checks, draws, seens, waits; int bad, says_on, refuses, scale_ms, seen_ms, fails, out_at_seen, on_way, stays; u32 rest, checked, drawn, came_at[200]; void *renderer; } Y;
+void direct_begin(void) { if (begins != ends || drawing) Y.bad++; begins++; }
+void direct_end(void) { if (begins != ends + 1 || drawing || Y.on_way) Y.bad++; ends++; }
+static void until_gone(plane_ours ours) { Y.waits++; for (int i = 0; ours(0) && i < 1000; i++) Sleep(1); }
+void direct_check(void *renderer, u32 at, int (*readable)(const u8 *, u32), plane_ours ours)
+{
+  if (W.in_renderer || !drawing || !inside || !readable || !samples_out() || Y.on_way || begins != ends + 1) Y.bad++;
+  if (direct_state != DIRECT_SOON) return;
+  if (gate && !ours(1)) Y.bad++;
+  Y.renderer = renderer; Y.checked = at; Y.checks++; if (Y.says_on) direct_state = DIRECT_ON;
+}
+int direct_draw(void *renderer, u32 at, plane_ours ours)
+{
+  if (direct_state < DIRECT_ON) return 0;
+  if (W.in_renderer || !drawing || !inside || !samples_out() || renderer != G.ren || Y.on_way) Y.bad++;
+  if (Y.refuses) { Y.refuses--; return 0; }
+  if (Y.stays == 1) { until_gone(ours); return ours(0) ? 0 : -1; }
+  Y.drawn = at; if (Y.scale_ms) Sleep((u32)Y.scale_ms); Y.on_way = 1; Y.draws++;
+  return 1;
+}
+void direct_want(int on) { direct_state = on ? DIRECT_SOON : DIRECT_NOT; }
+u32 direct_rest(void) { return Y.rest; }
+u32 direct_seen(plane_ours ours) { if (!Y.on_way) Y.bad++; if (Y.stays == 2) { until_gone(ours); Y.on_way = 0; Y.seens++; return 0; } Y.out_at_seen = samples_out(); if (Y.seen_ms) Sleep((u32)Y.seen_ms); Y.on_way = 0; u32 t = GetTickCount(); if (Y.seens < 200) Y.came_at[Y.seens] = t; Y.seens++; return Y.fails ? 0 : t; }
+/* ---- which one is drawn next. Pictures of the decoder's, without the thread that draws ---- */
+static void *decoded_one(int i, u32 no) { sample[i].t.vt = table; sample[i].t.kind = OUT_SAMPLE; sample[i].t.at = i; sample[i].t.refs = 1; number_is(&sample[i].t, no); return &sample[i].t; }
+static int next_is(u32 want, int waits, int left)      /* its number, or 0; whether it says "not yet"; how many are still there after it */
+{
+  int wait, newer; void *x = next_picture(&wait, &newer);
+  u32 no = x ? number_of(x) : 0;
+  int now_left = (waiting != 0) + (older != 0), ok = no == want && wait == waits && now_left == left && newer == (x && waiting);
+  if (!ok) printf("      number %u, waits %d, %d left, newer %d\n", no, wait, now_left, newer);
+  if (x) { drawn_no = no; shown_at = GetTickCount(); M(x, 2)(x); }
+  return ok;
+}
+#define LAID(o, w) (drop_waiting(), older = (o) ? decoded_one(0, o) : 0, waiting = (w) ? decoded_one(1, w) : 0)
+#define NONE_LEFT() (drop_waiting(), !samples_out())
+static void choosing(void)
+{
+  memset(sample, 0, sizeof sample); fresh(); cfg_refs = 4; loose = 0; drawn_no = 10; shown_at = GetTickCount();
+  LAID(0, 14); check("as ever: the newest one", next_is(14, 0, 0) && NONE_LEFT());
+  ways_change(WAY_SECOND); drawn_no = 10; shown_at = GetTickCount();
+  LAID(11, 12); check("each second one: the one after the next is there, and the next is left out", next_is(12, 0, 0) && NONE_LEFT());
+  LAID(14, 15); check("a newer one is there as well: it stays for later", next_is(14, 0, 1)); check("which is not yet its time", next_is(0, 1, 1) && NONE_LEFT());
+  LAID(0, 15); shown_at = GetTickCount() - SECOND_MS; check("no further one has come: then it is", next_is(15, 0, 0) && NONE_LEFT());
+  LAID(17, 18); check("many are late: the older one", next_is(17, 0, 1) && NONE_LEFT()); LAID(20, 21); check("and again, without a jump", next_is(20, 0, 1) && NONE_LEFT());
+  LAID(0, 0); check("none is there", next_is(0, 0, 0)); drawn_no = 0; LAID(0, 1); shown_at = GetTickCount() - 1000; check("the first one of all is drawn", next_is(1, 0, 0) && NONE_LEFT());
+  cfg_refs = 3; drawn_no = 10; LAID(12, 13); check("a stream that keeps only three pictures: its memory may be used again too soon, so the newest one", next_is(13, 0, 0) && NONE_LEFT());
+  cfg_refs = 4; loose = 1; drawn_no = 10; LAID(12, 13); check("the same if there are pictures that no later one needs", next_is(13, 0, 0) && NONE_LEFT()); loose = 0;
+  drawn_no = 10; LAID(12, 13); ways_change(WAY_NEWEST); check("the way changes while two wait: the newest one, and none is lost", next_is(13, 0, 0) && NONE_LEFT());
+  ways_change(WAY_ORDER); drawn_no = 10; for (int i = 0; i < 60; i++) ways_out(GetTickCount()); shown_at = GetTickCount();
+  LAID(11, 12); check("each one in its order, as many come: the next one", next_is(11, 0, 1)); check("and at once the one after it", next_is(12, 0, 0) && NONE_LEFT()); LAID(0, 13); check("a single one, too", next_is(13, 0, 0) && NONE_LEFT());
+  LAID(16, 17); check("more than two were late: no waiting", next_is(16, 0, 1) && next_is(17, 0, 0) && NONE_LEFT());
+  cfg_refs = 3; drawn_no = 20; LAID(21, 22); check("only three pictures are kept: the newest one", next_is(22, 0, 0) && NONE_LEFT()); cfg_refs = 4;
+  ways_anew(); drawn_no = 30; LAID(0, 31); shown_at = GetTickCount(); check("few come, as with a map: a single one waits, so that it is not seen at the very next refresh", next_is(0, 1, 1) && NONE_LEFT());
+  LAID(31, 32); check("but not if there are two", next_is(31, 0, 1) && NONE_LEFT()); Y.rest = 12; LAID(0, 33); drawn_no = 32; shown_at = GetTickCount() - 13; check("direct.c says how long that is", next_is(33, 0, 0) && NONE_LEFT());
+  LAID(0, 34); shown_at = GetTickCount() - 5; check("and not sooner", next_is(0, 1, 1) && NONE_LEFT()); Y.rest = 0; drawn_no = 33; LAID(0, 34); shown_at = GetTickCount() - 13; check("else it is the time for the renderer", next_is(0, 1, 1) && NONE_LEFT());
+  ways_change(WAY_NEWEST); cfg_refs = 0;
+}
+static void at_60(int pictures)                        /* as an iPhone sends them while something is scrolled */
+{
+  u32 t = GetTickCount();
+  for (int i = 1; i <= pictures; i++) { u32 now = GetTickCount(); graph30_times(now, now + 17); picture(0); while ((int)(GetTickCount() - t) < i * 50 / 3) Sleep(1); }
+}
+static void in_each_way(void)
+{
+  int n;
+  for (int w = 0; w < WAY_COUNT; w++) {
+    fresh(); W.steps = 1; W.slow = 6; W.keeps_ms = w == WAY_ORDER ? 12 : 24; SHOWN(); Sleep(50); *path = 0; came_back = 0; ways_change(w); W.back = W.most_out = 0; int fed = (int)I.fed;
+    at_60(90); until((volatile int *)&I.decoded, 91, 1000); Sleep(60);
+    tally *t = &now_is[w][1]; int all_in = (int)I.fed - fed == 90 && I.decoded == 91; u32 even = t->on[1] * 100 / (t->steps ? t->steps : 1);
+    printf("      %s: %u steps, on %u %u %u %u; %d samples out at most, none free %d times\n", names[w], t->steps, t->on[0], t->on[1], t->on[2], t->on[3], W.most_out, W.none_free);
+    check("all go through the decoder, none back in time, and never two at once in the renderer", all_in && came_back == 90 && !W.back && !W.both && t->steps > 20);
+    if (w == WAY_SECOND) check("each second one: nearly each step goes on by two pictures, and one sample is left for the decoder", even >= 85 && W.most_out <= 4 && W.none_free < 20);
+    if (w == WAY_NEWEST) check("the older one is never drawn", !strchr(path, 'D'));
+    if (w == WAY_ORDER) check("each one: nearly each step goes on by one picture, and one sample is left for the decoder", t->on[0] * 100 / (t->steps ? t->steps : 1) >= 85 && W.most_out <= 4 && W.none_free < 20);
+    ways_change(WAY_NEWEST); *said = 0; ways_end(); check("the log tells of it", strstr(said, "in all") && strstr(said, names[w]) && !now_is[w][1].steps && !all[w][1].steps);
+    graph30_close(); check("and all is given back", ALL_BACK() && !older);
+  }
+  fresh(); W.steps = 1; SHOWN(); W.keeps_ms = 300; ways_change(WAY_SECOND); *path = 0; for (int i = 0; i < 5; i++) { picture(0); Sleep(20); } check("a draw takes long: two wait", waiting && older && number_of(waiting) == number_of(older) + 1); W.keeps_ms = 10; Sleep(400); check("then the older one comes first, and the recorder knows", strchr(path, 'D') != 0); graph30_close(); ways_change(WAY_NEWEST);
+  fresh(); W.steps = 1; SHOWN(); W.keeps_ms = 200; ways_change(WAY_SECOND); for (int i = 0; i < 5; i++) { picture(0); Sleep(20); } check("it ends while two wait", waiting && older); graph30_close(); check("both are given back", ALL_BACK() && !older && !W.read_late); ways_change(WAY_NEWEST);
+  fresh(); W.steps = 1; SHOWN(); ways_change(WAY_SECOND); Sleep(100); *path = 0;
+  for (int i = 0; i < 20; i++) { picture(0); Sleep(50); }
+  check("as on a map, with time between them: each one is shown", (n = 0, 1) && ({ for (char *p = path; *p; p++) n += *p == 's'; n >= 19; })); graph30_close(); ways_change(WAY_NEWEST); ways_end();
+}
+
+/* ---- pictures that go into the display directly ---- */
+static void wants_direct(int state_is) { memset(&Y, 0, sizeof Y); Y.says_on = 1; Y.scale_ms = 6; direct_state = state_is; }
+static void directly(void)
+{
+  int n;
+  fresh(); W.steps = 1; wants_direct(DIRECT_NOT); SHOWN(); for (int i = 0; i < 5; i++) { picture(0); Sleep(40); } check("not wanted: the renderer draws them all, and nothing is asked", W.last == 6 && !Y.checks && !Y.draws && !Y.seens); graph30_close();
+  fresh(); W.steps = 1; wants_direct(DIRECT_SOON); SHOWN(); picture(0); until((volatile int *)&I.drawn, 2, 1000); Sleep(50);
+  check("wanted: one that the renderer has drawn is compared, with the renderer that is in use", Y.checks == 1 && W.last == 2 && Y.checked == W.address && Y.checked == GIVEN(2) && Y.renderer == G.ren && !Y.draws);
+  *path = 0; picture(0); until(&Y.seens, 1, 1000); Sleep(30); check("the next one goes there directly, and the renderer gets none", Y.draws == 1 && Y.drawn == GIVEN(3) && W.last == 2 && I.drawn == 3 && !Y.bad);
+  check("the decoder has its sample back before that one is seen", Y.out_at_seen == 0); { char *d = strpbrk(path, "dD"), *e = strchr(path, 's'); check("it is noted as seen when it is", d && e && d < e && shown_at == Y.came_at[0]); }
+  Y.refuses = 1; picture(0); until((volatile int *)&I.drawn, 4, 1000); Sleep(30); check("one that cannot go there is drawn by the renderer", W.last == 3 && W.address == GIVEN(4) && Y.draws == 1 && Y.seens == 1 && !Y.bad);
+  Y.fails = 1; { u32 was = shown_at; picture(0); until(&Y.seens, 2, 1000); Sleep(30); check("one that is never seen is not noted as seen", shown_at == was && Y.draws == 2); } Y.fails = 0;
+  direct_state = DIRECT_REFUSED; picture(0); until((volatile int *)&W.last, 4, 1000); Sleep(30); check("given up: the renderer draws on", W.last == 4 && W.address == GIVEN(6) && Y.draws == 2 && Y.checks == 1);
+  direct_state = DIRECT_SLOW; picture(0); until(&Y.draws, 3, 1000); Sleep(30); check("slow is still directly", Y.draws == 3 && W.last == 4);
+  n = Y.draws; the_mode = 7; until((volatile int *)&gate, 0, 1000); for (int i = 0; i < 4; i++) { picture(0); Sleep(20); } check("the camera: nothing goes there any more", Y.draws == n && !gate && !Y.on_way);
+  graph30_close(); the_mode = 2; graph30_tidy(); check("all is given back", ALL_BACK() && !older && !W.read_late && !W.order_bad && !graph30_covered() && !Y.bad);
+
+  for (int how = 0; how < 4; how++) {                  /* the camera, or full view is left, while one is in the scaler, or on its way to the screen */
+    int camera = how & 1, n; u32 t;
+    fresh(); W.steps = 1; wants_direct(DIRECT_ON); SHOWN(); picture(0); until(&Y.seens, 1, 1000); Sleep(30); int last = W.last, drawn = (int)I.drawn; Y.stays = 1 + how / 2; *path = 0; picture(0); check(how / 2 ? "one is on its way to the screen" : "one is in the scaler", until(&Y.waits, 1, 1000)); Sleep(20);
+    t = GetTickCount(); if (camera) the_mode = 7; else graph30_place(0, 0, 0, 0); until((volatile int *)&drawing, 0, 1000); t = GetTickCount() - t;
+    check(camera ? "the camera comes: the picture is let go within its next look at the display" : "full view is left: at once", !gate && t < 260 && W.last == last && !samples_out() && !Y.on_way && !strchr(path, 's') && !Y.bad);
+    if (!(how / 2)) check("it is not counted as drawn", (int)I.drawn == drawn);
+    graph30_close(); the_mode = 2; graph30_tidy(); check("all is given back", ALL_BACK() && !older && !W.read_late && !W.order_bad && begins == ends && !Y.bad);
+  }
+  { int was = begins; fresh(); W.steps = 1; wants_direct(DIRECT_ON); SHOWN(); picture(0); until(&Y.seens, 1, 1000); check("each thread that draws begins once", begins == was + 1 && ends == was); graph30_close(); check("and ends once, after its last picture", ends == was + 1 && !Y.bad); }
+
+  fresh(); W.steps = 1; wants_direct(DIRECT_SOON); up(); until_state(G30_PICTURE, 3000); picture(0); until(&Y.checks, 1, 1000); check("a picture of which only a part is shown: the place of that part is told", Y.checked == W.address && P.from && Y.checks == 1);
+  picture(0); until(&Y.draws, 1, 1000); Sleep(30); { u32 there = Y.drawn; int back = 1; for (int i = 0; i < 4; i++) if (sample[i].t.refs) back = 0; check("directly as well, and what the decoder gave is as it was", there == GIVEN(3) + (u32)P.from && back && !Y.bad); } graph30_close(); check("all is given back again", ALL_BACK());
+
+  fresh(); W.steps = 1; W.slow = 6; wants_direct(DIRECT_SOON); Y.seen_ms = 8; SHOWN(); ways_change(WAY_ORDER); picture(0); until(&Y.checks, 1, 1000); at_60(90); until((volatile int *)&I.decoded, 92, 1000); Sleep(60);
+  { tally *t = &now_is[WAY_ORDER][1]; printf("      directly: %d draws, on %u %u %u %u; %d samples out at most, none free %d times\n", Y.draws, t->on[0], t->on[1], t->on[2], t->on[3], W.most_out, W.none_free);
+    check("60 a second, each one directly: nearly none is left out", Y.draws >= 80 && t->on[0] * 100 / (t->steps ? t->steps : 1) >= 85 && !W.back && !Y.bad && W.none_free < 20); }
+  ways_change(WAY_NEWEST); ways_end(); Y.seen_ms = 300; for (int i = 0; i < 3; i++) picture(0); until(&Y.on_way, 1, 1000); { u32 t = GetTickCount(); graph30_close(); check("closed while one is on its way: that is waited for", !Y.on_way && GetTickCount() - t < 900 && ALL_BACK() && !W.read_late && !Y.bad); }
+
+  keeps = 1; fresh(); W.steps = 1; wants_direct(DIRECT_SOON); SHOWN(); for (int i = 0; i < 5; i++) { picture(0); until((volatile int *)&whole, 0, 500); } Sleep(50); check("the decoder has to wait for each picture: the renderer draws them", !Y.checks && !Y.draws && W.last == 6); graph30_close(); keeps = 4;
+  graph30_own_drawing = 0; fresh(); W.steps = 1; wants_direct(DIRECT_ON); SHOWN(); for (int i = 0; i < 5; i++) { picture(0); until((volatile int *)&whole, 0, 500); } Sleep(50); check("the decoder draws itself: the same", !Y.checks && !Y.draws && W.last == 6); graph30_close(); graph30_own_drawing = 1;
+  wants_direct(DIRECT_NOT);
+}
+
 /* core/plane.c on the real graph30.c, from the program's start on, in the order in which carplay.c's read_ring() uses the two: a picture is only taken
  * out of the ring if there is room for it, and only then is it known that a stream comes. */
+u32 picture_left;
 #define shown plane_shown
+#define seen plane_seen
 #define let_go plane_let_go
 #define show plane_show_
 #define stop plane_stop_
@@ -351,6 +483,7 @@ static void own_thread(void)
 #define lock_out(l) ReleaseMutex((HANDLE)(l)->cs[0])
 #include "../core/plane.c"
 #undef shown
+#undef seen
 #undef let_go
 #undef show
 #undef stop
@@ -408,10 +541,62 @@ static int first_picture(void)
   return fails != 0;
 }
 
+/* What goes straight into the display is tried as well, but later. The filters, the queue and the thread that draws are the real ones; the clock that judge() is told is made up */
+static u32 tick;
+static void time_goes(int seconds) { for (int i = 0; i < seconds * 2; i++) { tick += 500; WaitForSingleObject((HANDLE)lk.cs[0], INFINITE); judge(tick, G30_PICTURE); ReleaseMutex((HANDLE)lk.cs[0]); } }
+static void marked(const char *what, const char *are) { for (int i = 0; i < 100 && strcmp(marks, are); i++) Sleep(10); check(what, !strcmp(marks, are)); if (strcmp(marks, are)) printf("      there are %s\n", marks); }
+static u8 slice[300] = { 0, 0, 0, 1, 0x65, 0x88 };
+static void pictures(int n) { for (int i = 0; i < n; i++) { slice[4] = 0x41; from_ring(slice, sizeof slice, 0); Sleep(4); } }
+static int stream_up(int state_is)                     /* a new start of the program, with the marks that are there */
+{
+  own.off = own.proven = direct.off = direct.proven = all_shown = 0; graph30_own_drawing = 1; tick = GetTickCount() | 1;      /* odd, as judge() notes a time as now | 1: from an even one a wait would be 1 ms short at its last half second */
+  wants_direct(state_is); Y.scale_ms = 1;
+  plane_way.found(); plane_way.anew();
+  slice[4] = 0x65;
+  if (!from_ring(stream, (u32)settings_of(748, 856), 1) || !from_ring(slice, sizeof slice, 0)) return 0;
+  return until(&joined, 1, 3000) && until_state(G30_PICTURE, 3000);      /* round_() asks judge() only from then on */
+}
+static void stream_down(void) { plane_way.stop(); plane_way.place(0, 0, 0, 0); for (int i = 0; i < 100 && shut_for != asked; i++) Sleep(20); }
+static void piles(int on) { if (on) ADD(whole, PILE + 1); else ADD(whole, -(PILE + 1)); }
+static int trials(void)
+{
+  memset(slice + 6, 0x5A, sizeof slice - 6);
+  fresh();
+  check("the first time only the thread that draws is tried", stream_up(DIRECT_NOT)); marked("only that has a mark", "draw-try;");
+  pictures(140); check("nothing goes straight into the display", !Y.checks && !Y.draws && direct_state == DIRECT_NOT);
+  time_goes(1); check("each second one is shown", ways_now() == WAY_SECOND);
+  up_from = graph30_shown() - PROVEN; time_goes(21); marked("it has gone well", "draw-ok;"); stream_down(); marked("and that stays", "draw-ok;");
+
+  check("the next time the other one is tried", stream_up(DIRECT_NOT)); marked("with a mark of its own", "draw-ok;direct-try;");
+  pictures(10); until(&Y.draws, 3, 1000); check("they go straight into the display", Y.checks == 1 && Y.draws >= 3 && !Y.bad);
+  time_goes(1); check("then each one is shown", ways_now() == WAY_ORDER && direct_since);
+  time_goes(21); marked("not well yet, with so few pictures", "draw-ok;direct-try;");
+  direct_from = graph30_shown() - PROVEN; time_goes(21); marked("it has gone well", "draw-ok;direct-ok;"); stream_down(); marked("and that stays", "draw-ok;direct-ok;");
+
+  check("they pile up later on", stream_up(DIRECT_NOT)); pictures(10); until(&Y.draws, 3, 1000); time_goes(21); check("as it was", direct_state == DIRECT_ON && ways_now() == WAY_ORDER);
+  piles(1); time_goes(11); check("first the renderer draws again, each second one", direct_state == DIRECT_NOT && ways_now() == WAY_SECOND && graph30_own_drawing);
+  time_goes(11); check("then the newest one is shown", ways_now() == WAY_NEWEST && graph30_own_drawing);
+  time_goes(5); piles(0); time_goes(1); marked("each has its time; and the next start tries all again", "draw-ok;direct-ok;");
+  piles(1); time_goes(11); piles(0); marked("they still pile up: it is given up for good, 30 a second", "direct-ok;draw-old;"); check("the decoder draws", !graph30_own_drawing && plane_way.fps() == 30); stream_down();
+  check("and so it is from then on", stream_up(DIRECT_NOT) && !graph30_own_drawing && direct_state == DIRECT_NOT); stream_down();
+
+  strcpy(marks, "draw-ok;"); check("refused", stream_up(DIRECT_NOT)); marked("while it is looked at there is a mark", "draw-ok;direct-try;"); direct_state = DIRECT_REFUSED; time_goes(1);
+  marked("that is no bad end: the next start looks again", "draw-ok;"); check("the renderer draws in this run", direct.off && ways_now() == WAY_SECOND && graph30_own_drawing); stream_down();
+  check("also with the next stream", stream_up(DIRECT_NOT)); marked("the next start does", "draw-ok;direct-try;"); pictures(5); until(&Y.draws, 1, 1000); time_goes(1);
+  judge(tick, G30_FAILED); marked("the picture fails soon after: not again", "draw-ok;direct-old;"); check("60 a second all the same", graph30_own_drawing && plane_way.fps() == 60); stream_down();
+  strcpy(marks, "draw-ok;direct-try;"); check("the last run ended in it", stream_up(DIRECT_NOT) && direct_state == DIRECT_NOT); marked("this one does without", "draw-ok;direct-try-2;"); stream_down();
+  strcat(marks, "direct-try;"); check("once more", stream_up(DIRECT_NOT) && direct_state == DIRECT_NOT); check("not any more", mark_at(L"direct-old") && !mark_at(L"direct-try") && mark_at(L"draw-ok")); stream_down();
+  plane_way.closed(); check("the end", the_mode == 2 && !blocks && !file_there && begins == ends && !Y.bad);
+  return result();
+}
+
 int main(int argc, char **argv)
 {
   setvbuf(stdout, 0, _IONBF, 0);                       /* what was checked is seen even if the rest hangs */
   if (argc > 1 && !strcmp(argv[1], "drawing")) { own_thread(); return result(); }      /* runs of their own: they take some seconds */
+  if (argc > 1 && !strcmp(argv[1], "ways")) { choosing(); in_each_way(); return result(); }
+  if (argc > 1 && !strcmp(argv[1], "directly")) { directly(); return result(); }
+  if (argc > 1 && !strcmp(argv[1], "trial")) return trials();
   if (argc > 1) return first_picture();                /* and here nothing may have been made before */
   int n;
 

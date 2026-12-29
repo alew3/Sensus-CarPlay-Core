@@ -34,7 +34,7 @@ typedef struct {
   void (*closing)(void);                               /* the app ends, before the sizes are put back */
 } rejoin_way;
 
-enum { TAKE_FAILED, TAKE_DONE, TAKE_AGAIN };           /* AGAIN: nothing was done, as the menu has said something else since look() */
+enum { TAKE_FAILED, TAKE_DONE, TAKE_AGAIN, TAKE_HAS };       /* AGAIN: nothing was done, as the menu has said something else since look(). HAS: from allow() only: the phone has taken the screen by itself */
 struct car {
   const char *name;
   const picture_way *way;                              /* how its pictures are decoded and shown */
@@ -42,7 +42,7 @@ struct car {
   int guides;                                          /* 1: where it keeps who guides is known, see look() */
   int told_late;                                       /* 1: what iPhones are told may be anything until the first one has connected */
   u32 (*told)(u32 client);                             /* where it has what the next iPhone is told; 0: nowhere yet */
-  int (*allow)(void);                                  /* before the phone is asked: TAKE_... 0: nothing has to be done */
+  int (*allow)(u32 no_after);                          /* before the phone is asked: TAKE_... no_after: it has just said no, so many ms after it was asked; 0: it has not. 0: nothing has to be done */
   int (*taken)(u32 in);                                /* after that: TAKE_... in: what wait_status() gave */
   void (*left_over)(void);                             /* at each look: the screen may still be noted as lent when the loan is over. 0: that does not happen */
   void (*wiped)(u32 ours, u32 menu);                   /* our word has come right after the menu's, and will wipe that out. 0: who has the screen tells it all the same */

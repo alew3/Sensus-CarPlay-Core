@@ -16,20 +16,54 @@ extern void *(*copy_fast)(void *, const void *, size_t);    /* the unit's own me
 void touch_stack(int pages);                           /* before a function with large frames runs on a thread */
 
 /* ---- trace.c: the way of each picture on an IHU 3.0, for the log ---- */
-enum { PATH_CAME, PATH_IN, PATH_OUT, PATH_SKIPPED, PATH_DRAW, PATH_SEEN, PATH_FINGER, PATH_WINDOW, PATH_DISK, PATH_DISK_DONE };      /* it has come from the iPhone; gone into the
-                                                        * decoder; come out of it; made way for a newer one; is drawn; is on the screen. A finger; Mjolnir's own window is drawn; the log is written to the disk */
+enum { PATH_CAME, PATH_IN, PATH_OUT, PATH_SKIPPED, PATH_DRAW, PATH_SEEN, PATH_FINGER, PATH_WINDOW, PATH_DISK, PATH_DISK_DONE, PATH_BACK, PATH_WAY, PATH_DRAW_OLDER, PATH_UNEVEN };      /* it has come from the iPhone; gone into the
+                                                        * decoder; come out of it; made way for a newer one; is drawn; is on the screen. A finger; Mjolnir's own window is drawn; the log is written to the disk. BACK: the
+                                                        * call into the decoder has come back; WAY: another way of drawing; DRAW_OLDER: like DRAW, but not the newest one; UNEVEN: right after SEEN, the movement up to
+                                                        * that one was too short or too long for the time it took, see ways.c */
 void trace(int what);                                  /* from any thread, never waits */
 void trace_stamp(const void *eight);                   /* the time that comes with a picture, before PATH_CAME */
+void trace_size(unsigned bytes);                       /* of the same picture */
 void trace_watch(u32 now, int last);                   /* judges and writes; carplay.c's thread */
 static inline u32 screen_steps(u32 ms) { enum { REFRESHES = 60 }; return (ms * REFRESHES + 500) / 1000; }      /* how many refreshes of the screen that is */
 
+/* ---- ways.c: which picture an IHU 3.0 draws next, and when; and how evenly the movement goes on with that ----
+ * NEWEST: the newest one, at once. SECOND: the second one after the last, so that each step of the movement is as long as the others. ORDER: each one, in their order; for direct.c, which is quick
+ * enough for that. */
+enum { WAY_NEWEST, WAY_SECOND, WAY_ORDER, WAY_COUNT };
+int ways_now(void);
+void ways_change(int to);
+void ways_end(void);
+void ways_anew(void);
+void ways_in(unsigned came, unsigned due);             /* a picture goes into the decoder: when it came, when it is to be seen (the same: not known) */
+void ways_refused(void);
+unsigned ways_out(unsigned now);                       /* one comes out: its number */
+void ways_seen(unsigned no, unsigned now);
+int ways_many(unsigned now);                           /* 1: more come out of the decoder than with a map */
+
+/* ---- direct.c: on an IHU 3.0, a picture straight into the display ---- */
+enum { DIRECT_NOT, DIRECT_REFUSED, DIRECT_SOON, DIRECT_ON, DIRECT_SLOW };      /* REFUSED: tried, and it is not to be; SOON: it is compared first; SLOW: it works, but not for each refresh of the screen */
+extern volatile int direct_state;
+void direct_want(int on);                              /* any thread, at any time */
+/* The rest is for the thread that draws. ours: is the video plane still ours? closely: the display itself is asked, too */
+typedef int (*plane_ours)(int closely);
+void direct_begin(void);                               /* before the first picture of a renderer */
+void direct_end(void);                                 /* after the last one: how it went goes into the log */
+/* a picture lies at `at`. readable: may so many bytes be read there? */
+void direct_check(void *renderer, u32 at, int (*readable)(const u8 *, u32), plane_ours ours);      /* the renderer has just taken that one: is it the same directly? */
+int direct_draw(void *renderer, u32 at, plane_ours ours);      /* 1: it is seen at the next refresh; 0: the renderer is to draw it; -1: the plane has gone meanwhile, and so the picture is of no use */
+u32 direct_rest(void);                                 /* so many ms after the last one a draw is to begin that is to be seen at the refresh after the next; 0: the renderer draws */
+u32 direct_seen(plane_ours ours);                      /* waits for that. When it was; 0: it is not known */
+
 /* ---- carplay.c ---- */
+void carplay_crashed(void);                            /* the car's own size back, at once */
+extern u32 picture_left;                               /* ms until the picture that picture_way.push gets is to be seen, as the iPhone wants it; 0: late already, or not said */
 void carplay_on(int place);                            /* PLACE_... Only in full view are touches passed on */
 int dipo_peek(u32 at, void *to, u32 n), dipo_poke(u32 at, const void *from, u32 n);      /* DiPO.exe's memory; its thread only */
 HANDLE dipo_process(void);
 extern u32 dipo_ui;                                    /* see places.ui */
 int has_mark(const wchar_t *name);                     /* a file of that name in data */
 void keep_mark(const wchar_t *name, int on);
+u32 noted(const wchar_t *name, u32 v);                 /* a number in data. v: it is written; 0: gives what is there, or 0 */
 void map_mark(int rate);                               /* remembers it for the next start; 0: off */
 void map_asking(int on);                               /* the same while an iPhone is asked for a whole picture of the map */
 void carplay_rate(void);                               /* way->fps() gives another number now: for the iPhone's next connection */
@@ -38,7 +72,11 @@ void map_trying(int on);                               /* a mark while an iPhone
 
 /* ---- map.c ---- */
 void map_beat(u32 now, int session);                   /* on carplay.c's thread */
+void map_leave(void);                                  /* the app ends: no further iPhone is asked for a map */
 void map_gone(void);
+void map_end(void);                                    /* the app ends */
+void map_iphone(void);                                 /* the one that is connected waits to be asked for its screen */
+void map_middle(int w, int h);                         /* the size of the middle screen's pictures, when a stream begins */
 void map_was_on(int rate);
 int map_gap(void);                                     /* ms from one picture on the driver display to the next, at least */
 void dim_watch(u32 came, u32 decoded, u32 drawn);      /* how the middle screen does, each a second */
@@ -63,6 +101,7 @@ int piece_make(piece *p, u32 stride, u32 rows);        /* stride: a multiple of 
 void piece_end(piece *p);
 void display_crashed(void);                            /* the car's own picture back, before anything else */
 void display_show(int what);
+int display_left(void);                                /* gives back what an app that was ended by force has left */
 
 /* ---- convert.c ---- */
 void row_colours(u32 *to, const u8 *y, const u8 *uv, int n);
@@ -73,6 +112,7 @@ extern volatile int video_failed;                      /* 1: the decoder cannot 
 void video_start(int width, int height, int crop_x, int crop_y, int crop_w, int crop_h);     /* a new stream */
 void video_push(const u8 *p, u32 n, u32 ts, int config);
 int video_room(void);                                  /* how many more video_push takes now */
+int video_waits(void);                                 /* how many wait for the decoder */
 void video_stop(void);
 void video_closed(void);                               /* waits until it is */
 void map_closed(void);

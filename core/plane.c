@@ -11,51 +11,72 @@
  * renderer wait for each other. So the two go together, and are given up together: then the iPhone is asked for 30, and the decoder draws, as up to CarPlay
  * Core's version of 29 December 2026. By mazzarin, for Mjolnir (https://github.com/mazzarin/sensus-apps); here it is given up after two bad ends and not after one, as the first may
  * only have been the ignition.
- * Files in data: draw-try is there from the filters' opening until it has gone well for a while, once: a start that finds it knows that the last run ended in it. draw-try-2: that has
- * happened once, and one start did without. draw-ok: it has gone well. draw-old: given up for good. They are written on plane()'s thread, as the disk can take half a second. ---- */
-#define DRAW_TRY L"draw-try"
-#define DRAW_TRY_2 L"draw-try-2"
-#define DRAW_OK L"draw-ok"
-#define DRAW_OLD L"draw-old"
+ * Then, once that has gone well, the way straight into the display (direct.c), also by mazzarin. If that is not to be, all goes on without it, still with 60.
+ *
+ * Each of the two is a trial: a mark in data is there from the filters' opening until it has gone well for a while, once: a start that finds it knows that the last run ended in it.
+ * With "-2" that has happened once, and one start did without; "-ok": it has gone well; "-old": given up for good. They are written on plane()'s thread, as the disk can take half a second. ---- */
+typedef struct {
+  const wchar_t *try, *try_2, *ok, *old;
+  const char *what;
+  int off;                                             /* not in this run */
+  int proven;                                          /* ok is there */
+  volatile int trying;                                 /* try is there. Written by plane()'s thread */
+  volatile int went_well, given_up, over;              /* for plane()'s thread to write down. over: it has not been found out in this run */
+} trial;
+static trial own = { .try = L"draw-try", .try_2 = L"draw-try-2", .ok = L"draw-ok", .old = L"draw-old", .what = "the pictures were drawn on a thread of their own" };
+static trial direct = { .try = L"direct-try", .try_2 = L"direct-try-2", .ok = L"direct-ok", .old = L"direct-old", .what = "the pictures went straight into the display" };
 enum { FPS_QUICK = 60, FPS_SAFE = 30 };
 enum { PROVEN_MS = 20000, PROVEN = 100 };              /* it has gone well: for so long, and with so many pictures */
 enum { PILE = 15, PILE_MS = 10000 };                   /* so many wait for the decoder for so long: it does not keep up. Not counted in the first PROVEN_MS, when those of the opening are caught up with */
-static int proven;                                     /* draw-ok is there */
-static int trying;                                     /* draw-try is there. plane()'s thread */
-static volatile int went_well, given_up;               /* for plane()'s thread to write down */
-static u32 up_since, piled;                            /* of these filters; carplay.c's thread */
-static unsigned up_from;
+static u32 up_since, piled, direct_since;              /* of these filters; carplay.c's thread */
+static unsigned up_from, direct_from;
+static int all_shown;                                  /* they have piled up in this run: no picture waits for its turn any more, see WAY_ */
 
+static void found_one(trial *t)
+{
+  t->proven = has_mark(t->ok);
+  if (has_mark(t->try)) {
+    int twice = has_mark(t->try_2);
+    if (!t->proven) {
+      keep_mark(twice ? t->old : t->try_2, 1);
+      t->off = 1;
+      LOGE("[plane] an earlier run ended while %s for the first time: %s", t->what, twice ? "not any more" : "not this time");
+    }
+    keep_mark(t->try, 0);
+  }
+  if (has_mark(t->old)) t->off = 1;
+}
 static void found(void)                                /* before any iPhone is told anything by this run */
 {
   graph30_check();
-  proven = has_mark(DRAW_OK);
-  if (has_mark(DRAW_TRY)) {
-    int twice = has_mark(DRAW_TRY_2);
-    if (!proven) {
-      keep_mark(twice ? DRAW_OLD : DRAW_TRY_2, 1);
-      graph30_own_drawing = 0;
-      LOGE("[plane] an earlier run ended while the pictures were drawn on a thread of their own for the first time: %s", twice ? "not any more" : "not this time");
-    }
-    keep_mark(DRAW_TRY, 0);
-  }
-  if (has_mark(DRAW_OLD)) graph30_own_drawing = 0;
-  LOG("[plane] %d pictures a second are asked for", graph30_own_drawing ? FPS_QUICK : FPS_SAFE);
+  found_one(&own); found_one(&direct);
+  if (own.off) graph30_own_drawing = 0;
+  LOG("[plane] %d pictures a second are asked for%s", graph30_own_drawing ? FPS_QUICK : FPS_SAFE, !graph30_own_drawing || direct.off ? "" : own.proven ? ", straight into the display if that is possible" : ", straight into the display later");
 }
 static u32 fps(void) { return graph30_own_drawing ? FPS_QUICK : FPS_SAFE; }
+static int try_one(trial *t)                           /* 0: it cannot be marked, so it is not tried */
+{
+  if (t->proven || t->trying) return 1;
+  keep_mark(t->try, 1);
+  t->trying = has_mark(t->try);
+  if (!t->trying) { LOGE("[plane] without its mark it is not tried that %s", t->what); t->off = 1; }
+  return t->trying;
+}
 static void try_begins(void)                           /* right before the filters are joined */
 {
-  if (!graph30_own_drawing || proven || trying) return;
-  keep_mark(DRAW_TRY, 1);
-  trying = has_mark(DRAW_TRY);
-  if (!trying) { LOGE("[plane] without that mark the thread for drawing is not tried"); graph30_own_drawing = 0; carplay_rate(); }
+  int straight = graph30_own_drawing && own.proven && !direct.off;      /* one at a time, or it would not be known which of them it was */
+  if (graph30_own_drawing && !try_one(&own)) { graph30_own_drawing = 0; carplay_rate(); }
+  direct_want(straight && try_one(&direct));
 }
-static void try_ends(void) { if (trying) { keep_mark(DRAW_TRY, 0); trying = 0; } }
-static void write_down(void)
+static void end_one(trial *t) { if (t->trying) { keep_mark(t->try, 0); t->trying = 0; } }
+static void try_ends(void) { end_one(&own); end_one(&direct); }
+static void write_one(trial *t)
 {
-  if (given_up) { given_up = 0; keep_mark(DRAW_OLD, 1); keep_mark(DRAW_OK, 0); try_ends(); }
-  if (went_well) { went_well = 0; keep_mark(DRAW_OK, 1); keep_mark(DRAW_TRY_2, 0); try_ends(); }
+  if (t->given_up) { t->given_up = 0; keep_mark(t->old, 1); keep_mark(t->ok, 0); end_one(t); }
+  if (t->went_well) { t->went_well = 0; keep_mark(t->ok, 1); keep_mark(t->try_2, 0); end_one(t); }
+  if (t->over) { t->over = 0; end_one(t); }
 }
+static void write_down(void) { write_one(&own); write_one(&direct); }
 
 static lock lk;
 static HANDLE work, shut_event;
@@ -64,27 +85,60 @@ static volatile int asked, wanted, shut_for;           /* asked: counts start an
 static volatile int joining, joined;
 static unsigned seen;
 
+static void not_direct(const char *why, int for_good)
+{
+  LOGE("[plane] %s: %s the pictures do not go straight into the display", why, for_good ? "from now on" : "in this run");
+  direct_want(0);
+  direct.off = 1;
+  if (for_good) { direct.proven = 0; direct.given_up = 1; } else direct.over = 1;
+  SetEvent(work);
+}
 static void as_before(const char *why)                 /* for good. An iPhone that is there goes on with what it was told */
 {
   LOGE("[plane] %s: from its next connection on the iPhone is asked for %d pictures a second, and the decoder draws them itself", why, FPS_SAFE);
-  graph30_own_drawing = 0; proven = 0; given_up = 1;
+  direct_want(0);
+  graph30_own_drawing = 0; own.off = 1; own.proven = 0; own.given_up = 1;
+  ways_change(WAY_NEWEST);
   SetEvent(work);
   carplay_rate();
+}
+static void judge_direct(u32 now)
+{
+  int s = direct_state;
+  if (direct.off || s == DIRECT_NOT) return;
+  if (s == DIRECT_REFUSED) { not_direct("it has not gone as it should", 0); return; }      /* the renderer goes on by itself then, so the next start may look again */
+  if (s == DIRECT_SOON || direct.proven) return;
+  if (!direct_since) { direct_since = now | 1; direct_from = graph30_shown(); return; }
+  if (piled || (int)(now - direct_since) < PROVEN_MS || graph30_shown() - direct_from < PROVEN) return;
+  LOG("[plane] the pictures have gone straight into the display for %d s, and all is well", PROVEN_MS / 1000);
+  direct.proven = direct.went_well = 1;
+  SetEvent(work);
 }
 static void judge(u32 now, int state)                  /* carplay.c's thread, some times in a second, while the filters are joined; lk is held */
 {
   if (!graph30_own_drawing) return;
-  if ((state == G30_FAILED || state == G30_HUNG) && graph30_apart() && !proven) { as_before("the picture has not come up, or has failed soon"); return; }
-  if (state != G30_PICTURE) { up_since = piled = 0; return; }
+  if ((state == G30_FAILED || state == G30_HUNG) && graph30_apart()) {
+    if (!own.proven) { as_before("the picture has not come up, or has failed soon"); return; }
+    if (direct_since && !direct.proven && !direct.off) not_direct("the picture has failed soon", 1);
+  }
+  if (state != G30_PICTURE) { up_since = piled = direct_since = 0; return; }
   if (graph30_in_turn()) { as_before("the decoder has to wait for each picture"); return; }
   if (!up_since) { up_since = now | 1; up_from = graph30_shown(); }
+  judge_direct(now);
+  /* In a car the movement was three times as even with each second one as with the newest, at the same 30 a second. Straight into the display there is time for each one */
+  ways_change(all_shown ? WAY_NEWEST : direct_state == DIRECT_ON ? WAY_ORDER : WAY_SECOND);
   if ((int)(now - up_since) < PROVEN_MS) return;
   if (graph30_waiting() < PILE) piled = 0;
   else if (!piled) piled = now | 1;
-  else if ((int)(now - piled) >= PILE_MS) { as_before("the pictures pile up"); return; }
-  if (!proven && !piled && graph30_apart() && graph30_shown() - up_from >= PROVEN) {
+  else if ((int)(now - piled) >= PILE_MS) {            /* one thing after the other, and each has its time */
+    if (direct_state >= DIRECT_ON) not_direct("the pictures pile up", !direct.proven);
+    else if (!all_shown) { LOGE("[plane] the pictures pile up: from now on the newest one is shown"); all_shown = 1; }
+    else { as_before("the pictures pile up"); return; }
+    piled = 0;
+  }
+  if (!own.proven && !piled && graph30_apart() && graph30_shown() - up_from >= PROVEN) {
     LOG("[plane] the pictures have been drawn on a thread of their own for %d s, and all is well", PROVEN_MS / 1000);
-    proven = went_well = 1;
+    own.proven = own.went_well = 1;
     SetEvent(work);
   }
 }
@@ -110,6 +164,7 @@ static void let_go(void)
   round_(0);                                           /* the last ones count too */
   lock_in(&lk); joined = 0; lock_out(&lk);
   if (!graph30_close()) { LOGE("[plane] the unit's filters do not let go: %s", graph30_error()); video_failed = 1; }
+  ways_end();
   try_ends();
 }
 
@@ -120,7 +175,7 @@ static int join(void)                                  /* 0: not now, as the car
   joining = 1;
   try_begins();
   int r = graph30_open(w, h, x, cw, FULL_W, FULL_H);
-  lock_in(&lk); seen = 0; up_since = piled = 0; joined = r > 0; lock_out(&lk);
+  lock_in(&lk); seen = 0; up_since = piled = direct_since = 0; joined = r > 0; lock_out(&lk);
   joining = 0;
   if (r > 0) LOG("[plane] joining the unit's filters took %u ms; %d pictures wait", GetTickCount() - t, graph30_waiting());
   if (!r) { LOGE("[plane] the unit's filters do not join: %s", graph30_error()); graph30_close(); video_failed = 1; }      /* what was made of them goes */
@@ -162,7 +217,7 @@ static void start(int w, int h, int x, int y, int cw, int ch)
   lock_out(&lk);
   SetEvent(work);
 }
-static void push(const u8 *p, u32 n, u32 ts, int config) { (void)ts; (void)config; if (wanted) { graph30_give(p, n); if (!joined) SetEvent(work); } }
+static void push(const u8 *p, u32 n, u32 ts, int config) { (void)config; if (wanted) { graph30_times(ts, ts + picture_left); graph30_give(p, n); if (!joined) SetEvent(work); } }
 static void stop(void)
 {
   if (!work) return;

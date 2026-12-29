@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """core/graph30.c, the picture of an IHU 3.0, built for the PC and run against stand-ins for the unit's filters and display: graph30_test.c.
+Then core/direct.c, by which a picture goes straight into the display: direct_test.c.
 
   python tests/test_graph30.py                        needs: pip install ziglang
 
@@ -16,17 +17,16 @@ from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 T, OUT = os.path.join(HERE, "tests"), os.path.join(HERE, "build", "host")
-SOURCE = os.path.join(T, "graph30_test.c")
 MOST_SECONDS = 60
 FLAGS = ["-O1", "-w", "-I" + os.path.join(T, "host30")]
 CC = [sys.executable, "-m", "ziglang", "cc"]
 LINUX = {"x86": "x86-linux-musl", "thumb": "thumb-linux-musleabihf"}
 
 
-def build(name, target, *more):
+def build(name, target, *more, test="graph30_test"):
     """the program, or what the compiler says against it"""
-    exe = os.path.join(OUT, "graph30_test-" + name)
-    made = subprocess.run(CC + ["-target", target, *more] + FLAGS + [SOURCE, "-o", exe], capture_output=True, text=True)
+    exe = os.path.join(OUT, test + "-" + name)
+    made = subprocess.run(CC + ["-target", target, *more] + FLAGS + [os.path.join(T, test + ".c"), "-o", exe], capture_output=True, text=True)
     return exe, made.stderr if made.returncode else ""
 
 
@@ -40,32 +40,36 @@ def run(command, stop=lambda: None):
         return 1, ran.communicate()[0] + "\nstopped: not done after %d s" % MOST_SECONDS
 
 
-RUNS = [], ["drawing"], ["first"]      # all of graph30.c but its thread that draws; that thread; the first picture after the program's start, with plane.c
+# all of graph30.c but its thread that draws; that thread; which picture that one takes next; those that go straight into the display; with plane.c, the first picture after the program's start, and what is
+# tried before it stays
+RUNS = [], ["drawing"], ["ways"], ["directly"], ["trial"], ["first"]
 QEMU = ["qemu-arm", "-cpu", "cortex-a9"]
 
 
-def both(command):
-    """RUNS, beside each other"""
-    with ThreadPoolExecutor() as pool: done = list(pool.map(lambda more: run(command + more), RUNS))
+def both(command, other):
+    """RUNS and the other test, beside each other"""
+    with ThreadPoolExecutor() as pool: done = list(pool.map(run, [command + more for more in RUNS] + [other]))
     return max(abs(d[0]) for d in done), "".join(d[1] for d in done)
 
 
 def on_linux(name, in_container):
     exe, wrong = build(name, LINUX[name], "-static", "-I" + os.path.join(T, "host30", "posix"))
-    if wrong: return 1, wrong
-    if not in_container: return both(QEMU * (name == "thumb") + [exe])
+    other, wrong_too = build(name, LINUX[name], "-static", "-I" + os.path.join(T, "host30", "posix"), test="direct_test")
+    if wrong or wrong_too: return 1, wrong + wrong_too
+    if not in_container: return both(QEMU * (name == "thumb") + [exe], QEMU * (name == "thumb") + [other])
     tar = io.BytesIO()
-    with tarfile.open(fileobj=tar, mode="w") as t: t.add(exe, "test")
+    with tarfile.open(fileobj=tar, mode="w") as t: t.add(exe, "test"); t.add(other, "other")
     image, container = "carplay-core-graph30:" + name, "carplay-core-graph30-%s-%d" % (name, os.getpid())
     subprocess.run(["docker", "import", "-", image], input=tar.getvalue(), check=True, capture_output=True)
     stop = lambda: subprocess.run(["docker", "kill", container], capture_output=True)
-    done = [run(["docker", "run", "--rm", "--name", container, "--network", "none", image, "/test", *more], stop) for more in RUNS]
+    done = [run(["docker", "run", "--rm", "--name", container, "--network", "none", image, *what], stop) for what in [["/test", *more] for more in RUNS] + [["/other"]]]
     return max(abs(d[0]) for d in done), "".join(d[1] for d in done)
 
 
 def on_windows(name, _):
     exe, wrong = build(name + ".exe", "x86-windows-gnu")
-    return (1, wrong) if wrong else both([exe])
+    other, wrong_too = build(name + ".exe", "x86-windows-gnu", test="direct_test")
+    return (1, wrong + wrong_too) if wrong or wrong_too else both([exe], [other])
 
 
 def docker(): return shutil.which("docker") and not subprocess.run(["docker", "version"], capture_output=True).returncode

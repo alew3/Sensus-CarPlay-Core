@@ -39,7 +39,14 @@ void (*volatile video_came)(void);
 volatile int video_failed;
 
 /* ---- the queue from carplay.c ---- */
+#ifdef SECOND
 #define SLOTS 24
+#else
+/* An adapter in the iPhone's place keeps what its iPhone draws until it has the screen for it, and then sends all of that at once: in a car 48 pictures within 0.11 seconds, 60 and 61
+ * within 0.6. The decoder needed up to a tenth of a second to come to the first one, and the unit's ring, which has room for 450 KB, ran over before that. Whoever writes it does not wait
+ * (see guard() in carplay.c), so all has to be out of there in time: with 24 places here pieces were lost two times of three, and CarPlay was gone for two seconds. */
+#define SLOTS 128
+#endif
 static struct { u8 *p; u32 n, cap, ts; int config; } slot[SLOTS];
 static u32 slot_in, slot_out, slots_full;
 
@@ -87,6 +94,9 @@ void video_push(const u8 *p, u32 n, u32 ts, int config)
 }
 
 int video_room(void) { return SLOTS - (int)(slot_in - slot_out); }
+#ifndef SECOND
+int video_waits(void) { return (int)(slot_in - slot_out); }
+#endif
 
 /* ---- the decoder ---- */
 static struct {
@@ -100,6 +110,7 @@ extern int omx_open;
 static omx *dec;
 static volatile u32 at_state;
 static volatile int broken;                            /* errors since the last picture */
+static volatile int taking;                            /* the picture thread has a buffer of the decoder in hand */
 #define PORT_WORDS 24
 static u32 port[2][PORT_WORDS];
 static u32 first_port;
@@ -211,6 +222,7 @@ static int shut(void)
   if (at_state == STATE_RUN && !go_to(STATE_IDLE, "idle")) reached(STATE_IDLE, "idle");
   if (at_state == STATE_IDLE) go_to(STATE_LOADED, "loaded");
   lock_in(&lk); picture_mode = 0; lock_out(&lk);
+  for (int i = 0; taking && i < 500; i++) Sleep(1);    /* a copy, or in the map's the wait before it: both end by themselves */
   for (int i = 0; i < MOST; i++) {
     if (in_all[i]) dec->release(dec, first_port, in_all[i]);
     if (out_all[i]) dec->release(dec, first_port + 1, out_all[i]);
@@ -456,7 +468,7 @@ static DWORD decoder(void *unused)
           shut(); open = 0; bad = 0; config_n = config_all;
         }
       }
-      lock_in(&lk); if (seen == asked) slot_out++; lock_out(&lk);
+      lock_in(&lk); if (seen == asked && ++slot_out == slot_in) slot_out = slot_in = 0; lock_out(&lk);      /* empty: from the first place again, so that memory is taken for as many as came until then, and not for all */
     }
   }
   return 0;
@@ -640,9 +652,9 @@ static DWORD taker(void *unused)
     for (;;) {
       omx_buffer *b = 0;
       int run;
-      lock_in(&lk); if (back_out != back_in) b = out_all[back[back_out++ % 64]]; run = picture_mode; lock_out(&lk);
+      lock_in(&lk); if (back_out != back_in) b = out_all[back[back_out++ % 64]]; run = picture_mode; taking = b && run; lock_out(&lk);
       if (b) { if (run) refill(b); continue; }
-      lock_in(&lk); run = picture_mode; if (out_got != out_put) b = out_full[out_got++ % 64]; lock_out(&lk);
+      lock_in(&lk); run = picture_mode; if (out_got != out_put) b = out_full[out_got++ % 64]; taking = b && run; lock_out(&lk);
       if (!b) break;
       if (!run) continue;
       if (b->filled) {
