@@ -18,7 +18,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 
 STORIES = ["show", "small", "menu", "jam", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "newchance", "back", "busy", "leave", "endbusy", "crash", "own", "ownback", "ownrace", "ownend", "ownpage", "owntile", "ownstale", "ownlast", "ownturn", "ownkept", "ringlater", "faster", "clock", "swipes", "broken", "early", "again", "logs", "longlogs", "stickslow", "stickpulled", "stickfull", "longline", "gonelate", "leftalone", "healed", "tile", "smalltile", "rival", "connecting", "comesback", "wrongplaces", "show_new", "menu_new", "leave_new", "tile_new", "other_new", "connecting_new", "wrongplaces_new",
-           "map", "mapchip", "maphandles", "mapkeys", "mapslow", "mapother", "map_new", "mapagain", "mapdown", "mapmixed", "mapkill", "mapleft", "maptries", "mapback", "mapwrong", "mapdeaf", "maptaken", "mapleaves", "mapcut", "mapcomes", "mapolder", "mapend", "share", "shareknown", "shareother", "sharedown", "sharetwice", "early4", "direct", "directother", "directfew", "directstart", "sorting", "copying", "copydirect", "reverse", "reverse_call", "reverse_dark", "reverse_short", "reverse_end", "reverse_new", "lateword", "replug", "sametime", "lateend", "twice", "twice_word", "queuelock"]
+           "map", "mapchip", "maphandles", "mapkeys", "mapslow", "mapother", "map_new", "mapagain", "mapdown", "mapmixed", "mapkill", "mapleft", "maptries", "mapback", "mapwrong", "mapdeaf", "maptaken", "mapleaves", "mapcut", "mapcomes", "mapolder", "mapend", "share", "shareknown", "shareother", "sharedown", "sharetwice", "early4", "direct", "directother", "directfew", "directstart", "sorting", "copying", "copydirect", "reverse", "reverse_call", "reverse_dark", "reverse_short", "reverse_end", "reverse_new", "lateword", "replug", "nextphone", "sametime", "lateend", "twice", "twice_word", "queuelock"]
 STORIES += [s + "_30" for s in ("plane", "small", "menu", "jam", "playerless", "lateend", "silent", "nothing", "gone", "stale", "other", "wrongplaces", "closed", "refused", "newchance", "back", "busy", "leave", "crash", "endbusy", "own", "ownpage", "owntile", "ownstale", "ownlast", "ownturn", "ownkept", "ringlater", "faster", "clock", "swipes", "broken", "early", "again", "logs", "longlogs", "stickslow", "stickpulled", "stickfull", "longline", "gonelate", "leftalone", "healed",
                                 "rival", "connecting", "comesback", "nextphone", "away", "strange", "handed", "nolist", "toolate", "slow", "race", "race2", "covered", "coveredlong", "camerastream", "camerarace", "cameratwice", "camerafirst", "reverse", "reverse_call", "reverse_short", "reverse_end", "reverse_late", "reverse_twice", "reverse_left", "reverse_cross", "reverse_pending", "owner2", "reverse_gap", "reverse_jam", "reverse_popup", "camerahomesees", "camerahome", "camerahomeback", "camerahomecall", "camerahomeend", "camerahomeother", "camerahomeunplug", "saysno", "notjoined", "nokey", "opening", "twice", "notmade", "queuelock",
                                 "rejoin", "rejoinpause", "rejoinsilent", "rejoinmutekept", "rejoinagain", "rejoinagain2", "rejoinagain3", "rejoinagain4", "rejoinagain5", "rejoinagain6", "rejoinagain7", "rejoincall", "rejoinlost", "rejoinself", "rejoinpulled", "rejoinend", "rejoinyank", "rejoinlate", "rejoinjam", "rejointired", "rejoinmark", "rejoinmend", "rejoinmend2", "stillfull", "notfull", "beginjam", "beginlost", "crossed", "rejoincamera", "rejoinpending", "rejoincovered", "rejoinring", "rejoinonce", "rejoinoff", "rejoinother", "otherphone", "rejoinendjam",
@@ -594,6 +594,8 @@ class Car:
         c.put(0x38000 - 4, total ^ (c.SUM * pow(0x01000193, -1, 1 << 32) & 0xFFFFFFFF) if STORY != "other" else 1)
         c.put(Car.STATUS, c.OTHER); c.put(Car.AT_CLIENT, c.CLIENT); c.put(Car.SESSION, 1); c.put(Car.AT_SCREEN, c.SCREEN, c.INPUT); c.mem[Car.ASK_NOT] = 1
         if OLD: c.put(c.IN_LIBRARY, c.LIBRARY); c.put(c.LIBRARY + 0x1E8E8, 0); c.put(c.KEY, c.BUTTON); c.put(0xC9280, c.CALLS); c.put(c.CALLS, c.CALLS + 0x100); c.put(c.CALLS + 0x220, 0x1000, 0x1000)
+        c.put(c.LISTED_TOLD + 0x1C, 0)
+        if not OLD: c.put(0xBF124, c.get(0xBF124) or c.LIBRARY + 0x730E8)     # into its library, which Dim may have put somewhere else
         c.put(c.CLIENT + c.AT_TOLD, 0); c.put(c.CLIENT + c.AT_SETTINGS, c.CLIENT + 0x100); c.put(c.CLIENT + 0x160, *c.UNIT); c.put(c.INPUT + 0xC, 10, 424, 748, 480)
         c.locked, c.waits, c.todo = False, False, []; c.hum()
         w32(c.LISTED + 0x80, 9)
@@ -665,11 +667,12 @@ class Car:
         soon_done.append((now + 300, lambda: c.put(Car.SESSION, 4))); soon_done.append((now + 300 + c.word_after, c.first_word))
     def tell():
         c = Car
-        n = OLD and c.get(c.LIBRARY + 0x1E8E8) and c.get(c.LISTED_TOLD + 0x1C)      # a 3.0 adds one for each connection, and uses the first
-        if OLD or not c.get(c.CLIENT + c.AT_TOLD):
+        n = c.get(c.LISTED_TOLD + 0x1C)                                             # each connection adds one, and the first is used. Nobody has read that in the other DiPO.exe of a 3.2
+        if not NEW or not c.get(c.CLIENT + c.AT_TOLD):
             to = c.TOLD + 0x100 * n
             w, h, wm, hm, _, rate = struct.unpack_from("<6I", c.mem, c.CLIENT + 0x160); c.put(to + 0xC, 8, rate, 0, w, h, wm, hm); c.put(c.CLIENT + c.AT_TOLD, to)
-            if OLD: c.put(c.LIBRARY + 0x1E8E8, c.LISTED_TOLD); c.put(c.LISTED_TOLD, 0x156); c.put(c.LISTED_TOLD + 0x1C, n + 1, c.LISTED_TOLD + 0x100); c.put(c.LISTED_TOLD + 0x100 + 4 * n, to)
+            at = c.LIBRARY + 0x1E8E8 if OLD else c.get(0xBF124) - 0x730E8 + 0xA24FC; (c.put if at < c.HIGH else w32)(at, c.LISTED_TOLD)
+            c.put(c.LISTED_TOLD, 0x156); c.put(c.LISTED_TOLD + 0x1C, n + 1, c.LISTED_TOLD + 0x100); c.put(c.LISTED_TOLD + 0x100 + 4 * n, to)
         if OLD: c.never = True; c.put(c.SCREEN + 8, 1, 500, 1000, 500, 0)      # getInitialModeParam: the car has the screen, and the phone may never take it
         c.size = struct.unpack_from("<2I", c.mem, c.TOLD + 0x18)
     word_after = 60
@@ -1324,12 +1327,13 @@ def playerless():
 
 
 def nextphone():
-    start(before=lambda: (Car.connect(), Car.unplug())); place(4); press(1, 1); advance(900)
-    check("an iPhone was there and went before the app was started: the size is set all the same", told() == Car.OURS[:4] and picture_size() == Car.OURS, (told(), picture_size()))
+    start(before=lambda: [(Car.tell(), Car.unplug()) for _ in range(2)]); place(4); press(1, 1); advance(900)
+    check("iPhones came and went before the app was started: the size is set all the same", told() == Car.OURS[:4] and picture_size() == Car.OURS, (told(), picture_size()))
     press(2, 1)
     for i in range(3):
         if i: Car.unplug(); advance(1500)
         Car.connect(); check("it gets the full size, and is shown", Car.size == (748, 856) and until(lambda: props["live"] == 2 and props["pictureHeight"] == 856, 6000), (Car.size, props))
+    if not OLD: check("the log says at each connection how many screens there are, for a car to show whether it is so", [int(n) for n in re.findall(r"keeps (\d+) screens .*? iPhones are told, \w+: \d+x\d+\. The client's own", the_log())] == [2, 3, 4, 5], the_log()[-900:])
     end_it(); check("the page is ended: the next iPhone gets the car's own size", picture_size() == Car.UNIT and told() == Car.UNIT[:4], (picture_size(), told()))
 
 
