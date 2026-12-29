@@ -56,6 +56,10 @@ Who has the screen is one state, `phase` in `core/carplay.c`: `IDLE` → `CONNEC
 dark screen. What leads from one to the next is what `DiPO.exe` has noted, which stays until the menu's next word. `DiPO.exe` gives no signal that
 the core could wait for without taking it from the car, so the core looks every 4 ms whether the menu has made a call, and then reads what is noted; no step depends on how soon it sees it.
 
+A message of the car's takes full view away as well. The one that comes as something is plugged in had the menu put the app on the home screen 1.1 to 1.3 seconds later, eight times of eight in a car
+with an IHU 3.2, and CarPlay then came up in the small tile. The menu says so (5), and says what is there when the message has gone, another 0.2 to 0.5 seconds later. So the page is told of it as of a
+loan (`carplay_lent`), and can go back to full view by itself. If the message came over the tile, or the car's own CarPlay page was opened meanwhile, nothing is said.
+
 At the end of the camera or a call the menu sometimes says "CarPlay", though another app was there before. `DiPO.exe` then notes the screen as
 the car's, asks the iPhone, and has the menu switch to the car's own CarPlay page as soon as the iPhone answers. This ended the app in 2 of 5
 times in a car. It cannot be put right after that word without a race against the iPhone's answer. So it is done before: `DiPO.exe` passes over
