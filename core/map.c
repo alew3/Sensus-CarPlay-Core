@@ -6,7 +6,8 @@
  * Everything runs on carplay.c's thread and is in memory only: when the unit restarts, it is as it was. The code stays in DiPO.exe when
  * the app ends, as the iPhone is connected with it; the next start finds it there. Before anything is written, the places of DipoClient.dll
  * that it depends on are compared with those of an IHU 3.2. If the iPhone cannot connect with it three times, or the unit went
- * down twice right after it had connected, it is turned off by itself. Nothing of this runs before dim_map() is called. */
+ * down twice right after it had connected, it is turned off by itself, and so it is if an adapter takes the second screen for the first (map_middle).
+ * Nothing of this runs before dim_map() is called. */
 #include "internal.h"
 #include "h264.h"
 #include "inside.h"
@@ -355,6 +356,18 @@ void map_beat(u32 now, int session)                    /* session: 3, 4: an iPho
   look_at_middle(now);
   if (stream && slow < 2 && now - taken >= 8) { taken = now; take(now); }
   ask_for_key(now, session);
+}
+
+/* An adapter in the iPhone's place, for CarPlay without a cable, can take the second screen for the first. It then has the iPhone draw the middle screen in the
+ * map's size, whatever size that one is told, and never asks for the map: a small picture here, and a torn one on the car's own CarPlay page, which expects
+ * its own size (both seen in a car). No iPhone is told that size for its middle screen. So the map is turned off, and the adapter's next connection is right. */
+void map_middle(int w, int h)
+{
+  if (!on || !there || w != MAP_W || h != MAP_H) return;
+  LOGE("[map] the middle screen comes in the map's size, %dx%d: an adapter that mixes up the two", w, h);
+  tell(0); active = 0;
+  map_trying(0);                                       /* it has connected */
+  give_up(DIM_MIXED_UP);
 }
 
 void map_gone(void) { stop(); stream = active = 0; there = 0; tried = 0; if (on) dim_state = DIM_WAITS; }      /* DiPO.exe has ended, and with it all that was in it */
