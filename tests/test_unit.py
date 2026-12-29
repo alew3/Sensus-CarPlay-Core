@@ -2076,7 +2076,7 @@ def nothing_open(): still = [getattr(f, "name", f) for f in files.values() if no
 def logs():
     """the app has been started often: what is left of the runs before goes to the stick, also what only the folder that all apps share still has"""
     shared = [earlier(30 - i, 20000, True) for i in range(10)]; shared[4] = b" 3712.345     . [speed] a second: 60 came, 60 decoded\r\n" * 400      # a long run goes on in a second file, without the line in front
-    own = {i: earlier(i, 900 + 3000 * i) for i in range(1, 13)}; want = left(own, shared); older = sorted(x for x in want if "shared-2026" in x)
+    own = {i: earlier(i, 900 + 3000 * i) for i in range(1, 13)}; want = left(own, shared); older = sorted(x for x in want if "-2026-" in x)
     was = {"view-0001.log": own[1], "view-0008.log": own[8], "view-0009.log": own[9][:5000], "view-0010.log": own[10].replace(b"run 10", b"run 99"), older[3]: want[older[3]], "shared-2026-11-01-08-00-00-9.log": b"gone from the unit"}
     for f, x in was.items(): put(STICK + "\\" + f, x)
     start(); advance(9000); is_ = there(STICK); mine = is_.pop("view-0013.log", b"")
