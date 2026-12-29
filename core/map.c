@@ -3,8 +3,8 @@
  * From Lysview 2.0 by Zephyre195. Changed for this core: 60 pictures a second can be asked for, the middle screen keeps its own 60, and the map is
  * turned off when the middle screen falls behind beside it (dim_watch).
  *
- * Everything runs on carplay.c's thread and is in memory only: when the unit restarts, it is as it was. The code stays in DiPO.exe when
- * the app ends, as the iPhone is connected with it; the next start finds it there. Before anything is written, the places of DipoClient.dll
+ * Everything runs on carplay.c's thread and is in memory only: when the unit restarts, it is as it was. The code stays in DiPO.exe when the app ends,
+ * as the iPhone is connected with it, but asks no other for a map (map_leave); the next start finds it there. Before anything is written, the places of DipoClient.dll
  * that it depends on are compared with those of an IHU 3.2. If the iPhone cannot connect with it three times, or the unit went
  * down twice right after it had connected, it is turned off by itself, and so it is if an adapter takes the second screen for the first (map_middle).
  * Nothing of this runs before dim_map() is called. */
@@ -52,14 +52,24 @@ static int known(void)
   return sum == CODE_SUM;
 }
 
+/* Does this pointer lead to what another version of this file has put there? The app was updated, and the unit has not restarted since. */
+static int older(u32 hook)
+{
+  u32 thunk[4] = { 0 }, magic = 0;
+  return dipo_peek(hook, thunk, 16) && thunk[0] == 0xE59FC000 && dipo_peek(thunk[2], &magic, 4) && magic >> 8 == INSIDE_MAGIC >> 8;
+}
+
 /* The unit ends its CarPlay library when the iPhone is unplugged and sets it up again for the next one, with a new server that has the library's
- * own pointers: they are changed again each time. 1: they lead to us; 0: there is no server now, or it is not ready */
+ * own pointers: they are changed again each time. An adapter that stays plugged in keeps its server, and with it an older version's pointers, so those
+ * are changed too. 1: they lead to us; 0: there is no server now, or it is not ready */
 static int attach(void)
 {
   static const u32 none = 0;
   u32 client = 0, server = 0, hook[3] = { 0 }, copy = AT(thunk[HOOK_INFO]), session = AT(thunk[HOOK_SESSION]);
   if (!dipo_peek(lib + CLIENT_AT, &client, 4) || !client || !dipo_peek(client, &server, 4) || !server || !dipo_peek(server + SERVER_COPY, hook, 12)) return 0;
   if (hook[0] == copy && hook[2] == session) return 1;
+  if (older(hook[0])) hook[0] = copy;
+  if (older(hook[2])) hook[2] = session;
   if ((hook[0] != lib + COPY_AT && hook[0] != copy) || (hook[2] != lib + SESSION_AT && hook[2] != session)) return 0;
   if (!dipo_poke(AT(key_wanted), &none, 4) || !dipo_poke(server + SERVER_SESSION, &session, 4) || !dipo_poke(server + SERVER_COPY, &copy, 4)) return 0;
   LOG("[map] in place, in the server at %x", server);
@@ -94,6 +104,7 @@ static int install(void)                               /* 1: it is there; 0: not
   inside *p = (inside *)(void *)mine;
   if (!get || !flush || !mine || !back) return DIM_CLOSED;
   for (int i = 0; i < DOES; i++) if (!(p->does[i] = (u32)dll_function(i < DO_ACCEPT ? core : ws, DOES_NAME[i]))) return DIM_CLOSED;
+  if (!(p->clock = (u32)dll_function(core, "GetTickCount"))) return DIM_CLOSED;
   u32 at = (u32)get(dipo, 0, all, 0x3000, 0x40);       /* MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE */
   if (!at) { LOGE("[map] no memory in DiPO.exe, error %u", GetLastError()); return DIM_CLOSED; }
   p->magic = INSIDE_MAGIC; p->bytes = all; p->lib = lib;
@@ -239,12 +250,20 @@ static void give_up(int why) { LOGE("[map] turned off: %d", why); stop(); on = 0
 
 static int stream, active, told, lost;                 /* the iPhone sends; `on` has reached DiPO.exe; the rate it was told, -1: none; it was unplugged while it sent */
 static int stream_now(void) { return stream; }
+static int here(u32 yes)                               /* a sign of life, without which no iPhone is told of the second screen: see heard() in inside.c */
+{
+  u32 time = yes ? GetTickCount() | 1 : 0;
+  return dipo_poke(AT(on), &time, 4);
+}
+/* The app ends, and the car's own CarPlay page may come up: whoever connects from now on is told of one screen, as without this app. A phone that was told of two
+ * just before is answered all the same. */
+void map_leave(void) { if (there) here(0); }
 static int tell(u32 want)                              /* what the next iPhone is to be told */
 {
   u32 rate = (u32)dim_rate;
   char url[sizeof ((inside *)0)->url] = { 0 };
   fmt(url, sizeof url, "%s", URL);
-  return dipo_poke(AT(url), url, sizeof url) && dipo_poke(AT(fps), &rate, 4) && dipo_poke(AT(on), &want, 4);
+  return dipo_poke(AT(url), url, sizeof url) && dipo_poke(AT(fps), &rate, 4) && here(want);
 }
 
 int map_gap(void) { return dim_rate > 30 ? 15 : 30; }  /* ms from one picture on the driver display to the next, at least: its chip takes over a new one 60 times a second */
@@ -319,10 +338,12 @@ void map_beat(u32 now, int session)                    /* session: 3, 4: an iPho
   if (now - attached >= 30) { attached = now; attach(); }
   if (!active) {
     if (!dipo_peek(AT(infos), &is, sizeof is) || !tell(1)) { map_gone(); return; }
-    was = is; active = 1; since = now; lost = 0;
-    stream = is.came != is.ended;                      /* turned on again, or the app was started anew, while it is sent */
+    was = is; active = 1; since = now; lost = !is.port;      /* no port: whoever sent what is there has gone, and the phone that is there now has asked for no map */
+    stream = is.came != is.ended && !lost;             /* turned on again, or the app was started anew, while it is sent */
     if (stream) begin(now); else told = -1;
   }
+  static u32 here_at;
+  if (now - here_at >= 1000) { here_at = now; here(1); }
   int phone = session == 3 || session == 4;
   if (phone_was && !phone) {                           /* a pulled cable does not end the stream inside: it waits on */
     static const u32 no = 0;

@@ -1098,6 +1098,7 @@ static DWORD worker(void *unused)
     if (its_way->under) its_way->round(1);             /* DiPO.exe has ended, and the display may not be as it was yet */
     if (find(now) && (ready = its_way->under ? run_30(now) : run_32(now))) break;
   }
+  map_leave();                                         /* first of all: an adapter can connect again at once, and the rest may take seconds */
   /* the unit's own CarPlay page comes next, perhaps: it needs the unit's size */
   if (ready) put_back();
   if (its_way->under) trace_watch(GetTickCount(), 1);

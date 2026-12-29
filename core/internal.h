@@ -40,6 +40,7 @@ void map_trying(int on);                               /* a mark while an iPhone
 
 /* ---- map.c ---- */
 void map_beat(u32 now, int session);                   /* on carplay.c's thread */
+void map_leave(void);                                  /* the app ends: no further iPhone is asked for a map */
 void map_gone(void);
 void map_end(void);                                    /* the app ends */
 void map_middle(int w, int h);                         /* the size of the middle screen's pictures, when a stream begins */
