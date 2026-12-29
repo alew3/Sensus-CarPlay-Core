@@ -1184,7 +1184,7 @@ IN_RUN int run(const picture_way *way, u32 looked)
     if (!opened && carplay_link == LINK_PHONE) { opened = 1; open_ring(); }
     if (!way->under && phase < OURS) { if (phase < WAITING) note_early(now); else note_wait(now); go = go && wanted; }
     if (phase < WAITING) {
-      if (!go) { if (phase) turn_to(IDLE); if (carplay_live > 0) carplay_live = LIVE_NO; continue; }
+      if (!go) { if (phase) turn_to(IDLE); connecting = 0; if (carplay_live > 0) carplay_live = LIVE_NO; continue; }      /* it may be another one that is there when the app is on the screen again */
       /* An iPhone that is still connecting (3) is not asked yet: its connection then takes the screen anew, and DiPO.exe has the menu switch to its
        * own CarPlay page, which ends this app (seen once in a car). The same after it has connected (4), three of eight times in cars, until its first
        * word has come: see await_word. That it was asked a second after connecting has always been well in cars, so it is not asked before that either.
