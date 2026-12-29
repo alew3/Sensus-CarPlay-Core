@@ -32,6 +32,9 @@ enum { DICT_NEW = 0x1CA60, DICT_KEYS = 0x82E90, DICT_VALUES = 0x82EA8, DICT_GET 
   CHACHA_BEGIN = 0x2C264, CHACHA_ALSO = 0x2C878, CHACHA_RUN = 0x2C920, CHACHA_END = 0x2CAF0, SEND_COMMAND = 0xE470 };
 enum { S_SETUP = 0x48, S_FAMILY = 0x94, S_KEY = 0x11C, S_PAIRED = 0x310 };      /* of a session: the function called before the answer; the network's kind; its keys */
 enum { NO_SOCKET = -1, MAP_STREAM = 111, OP_PICTURE = 0, OP_SETTINGS = 1, UTF8 = 0x08000100 };
+enum { SAME_MS = 5000 };                               /* a /info this long after a connection's first question is of the next one */
+enum { BY_SETUP = 1, BY_INFO = 2 };
+enum { GONE_MS = 15000 };                              /* Lysview is heard of once a second, but calls that DiPO.exe does not answer can hold it up for 13 */
 #define FIONBIO 0x8004667Eu
 
 /* Where the library calls: r0 to r11 and lr are kept, the C function gets them and says where to go on. 0: back, with r0 as it has set it. */
@@ -92,12 +95,33 @@ HERE static u32 a_list(inside *p, u32 dict, u32 key)
   return e ? 0 : list;
 }
 
+/* This code stays in DiPO.exe when Lysview has gone, and CarPlay is then for the car's own page. An iPhone that is told of a second screen does not mind, but an
+ * adapter for CarPlay without a cable took it for the first: that page got a picture of 640x384. So a phone is told only while there is somebody to take the
+ * map. Lysview says when it goes. If it was ended by force it could not, and is just not heard of any more. */
+HERE static int heard(inside *p)
+{
+  u32 last = p->on;
+  return last && (int)(FN(u32 (*)(void), p->clock)() - last) < GONE_MS;      /* (int): it may be one ahead of the clock */
+}
+
+/* What /info says of the second screen has to fit what the answer to the first SETUP says of it. An iPhone that was told of the screen, but not that it may use it, asked
+ * for no map and ended the session (in a car). Either can be asked for first: in the logs of a car it is SETUP, and /info follows within a tenth of a second.
+ * So the first question of a connection decides for both */
+HERE static int offers(inside *p, u32 by)
+{
+  u32 now = FN(u32 (*)(void), p->clock)();
+  if (p->decided && (by == BY_SETUP || (!(p->by & BY_INFO) && (int)(now - p->decided) < SAME_MS))) p->by |= by;      /* (int): as in heard() */
+  else { p->decided = now | 1; p->by = by; p->offered = (u32)heard(p); }
+  return (int)p->offered;
+}
+
 /* copyProperty(server, name, qualifier, error, ours): asked for "vehicleInformation", the last thing for /info. The answer so far is in the
  * caller's caller's r5, which the function between has kept at its stack's start. */
 HERE u32 inside_on_info(inside *p, u32 *r)
 {
   u32 go_on = LIB(0x74540), *kept = r + 13 + 0x58 / 4;
-  if (!p->on || r[1] != LIB(K_VEHICLE) || kept[8] != LIB(0x7594)) return go_on;
+  if (r[1] != LIB(K_VEHICLE) || kept[8] != LIB(0x7594)) return go_on;
+  if (!offers(p, BY_INFO)) return go_on;
   u32 answer = kept[1], screens = a_list(p, answer, K_DISPLAYS), d = screens ? dictionary(p) : 0;
   if (!d) { p->error = 1; return go_on; }
   number(p, d, K_FEATURES, 0); number(p, d, K_FPS, p->fps);
@@ -118,6 +142,8 @@ HERE u32 inside_on_session(inside *p, u32 *r)           /* sessionCreated(server
   FN(f4, LIB(0x7956C))(r[0], r[1], r[2], r[3]);
   if (MEM(r[1] + S_SETUP) == LIB(0x74E2C)) MEM(r[1] + S_SETUP) = (u32)p->thunk[HOOK_SETUP]; else p->error = 2;
   p->sessions++;
+  if (p->by != BY_INFO || (int)(FN(u32 (*)(void), p->clock)() - p->decided) >= SAME_MS) p->decided = p->by = p->offered = 0;      /* a new connection, unless its /info has just come before it */
+  p->port = 0;                                         /* a stream that is still waited for is of a phone before this one: a pulled cable does not end it */
   return 0;
 }
 
@@ -258,7 +284,7 @@ HERE u32 inside_on_setup(inside *p, u32 *r)
   if (r[12] != LIB(0x1622C) || kept[8] != LIB(0x8080)) { p->error = 9; return go_on; }
   u32 request = r[9], answer = above[0x10 / 4], streams = a_list(p, request, K_STREAMS);
   p->setups++;
-  if (!p->on || !answer) return go_on;
+  if (!answer || !(streams ? p->offered : (u32)offers(p, BY_SETUP))) return go_on;      /* one that was told is answered, whether Lysview is still there or not */
   if (!streams) {
     u32 key = text(p, p->key_features);
     features(p, answer, key);
