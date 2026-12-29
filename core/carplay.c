@@ -704,9 +704,11 @@ static u32 free_memory(void)                           /* in MB, of the whole un
 }
 
 /* ---- the full size is set as soon as the unit has started the app, as the iPhone connects at about the same time. data\\full-try is there for
- * the first minute of that: if a start finds it, the last one ended badly, and this one leaves the size alone. ---- */
+ * the first minute of that: if a start finds it, the last one ended badly, and this one leaves the size alone. The same with a DiPO.exe that has ended
+ * within a minute. But only until an iPhone is unplugged: then somebody is there, and nothing can go down time after time by itself. ---- */
 enum { SETTLE_MS = 60000 };
 static u32 trying;                                     /* since when; 0: not */
+static volatile int left_alone;
 static const wchar_t *kept(wchar_t *w, const wchar_t *name) { wsprintfW(w, L"%s%s", core->data, name); return w; }      /* from several threads: the room is the caller's */
 static int there(const wchar_t *name) { wchar_t w[300]; return GetFileAttributesW(kept(w, name)) != 0xFFFFFFFFu; }
 static void no_mark(const wchar_t *name) { wchar_t w[300]; DeleteFileW(kept(w, name)); }
@@ -740,10 +742,29 @@ static void map_remembered(void)
 
 static void first_size(void)
 {
-  if (there(L"full-try")) { LOG("[car] the last start ended within a minute, so the size is left alone this time"); no_mark(L"full-try"); return; }
+  if (there(L"full-try")) { LOG("[car] the last start ended within a minute, so the size is left alone this time"); no_mark(L"full-try"); left_alone = 1; return; }
   if (!leave_mark(L"full-try")) return;
   trying = GetTickCount() | 1;                         /* perhaps one ahead of the clock */
   new_size = 1;
+}
+
+/* The same later on. The mark is made only when an iPhone connects: the unit may be about to turn itself off, and its next start would find it */
+static u32 found_at, had_phone;                        /* since when this DiPO.exe is known; is.session at the last look */
+static int marks;
+static void full_again(const char *why) { LOG("[car] %s: the full size is set again", why); left_alone = 0; marks = 1; new_size = 1; }
+static void followed(void)                             /* after each look */
+{
+  if (left_alone && had_phone == 4 && is.session <= 1) full_again("the iPhone was unplugged");
+  if (marks && is.session > 1) { marks = 0; if (leave_mark(L"full-try")) trying = GetTickCount() | 1; }
+  had_phone = is.session;
+}
+static void next_one(u32 now)                          /* DiPO.exe has ended. The unit starts it anew, and that one has the unit's own size */
+{
+  had_phone = 0; new_size = 0;                         /* what was not written yet was for the one that has ended */
+  if (left_alone) return;
+  if (!carplay_size || (!trying && now - found_at > SETTLE_MS)) { full_again("for the next DiPO.exe"); return; }
+  LOG("[car] that was within a minute of the full size, so the next one is left alone");
+  left_alone = 1;
 }
 
 /* ---- the place of a picture that lies under the window, which has to be known before the first picture can come: from the page's thread, when the app's
@@ -827,6 +848,7 @@ static int find(u32 now)
   LOG("[car] DiPO.exe is process %x, handle %x, error %u", dipo_id, (u32)dipo, dipo ? 0 : GetLastError());
   carplay_link = dipo ? known() : LINK_CLOSED;
   if (carplay_link > 0 && build->kind->again) { our_word = NO_WORD; build->kind->again->found(); }      /* 0 would be the camera, which can come before we have said anything */
+  found_at = now;
   return carplay_link > 0;
 }
 
@@ -854,12 +876,14 @@ IN_RUN int run(const picture_way *way, u32 looked)
       if (way->under) way->round(1);
       if (!look()) {
         LOGE("[car] DiPO.exe has ended");
+        next_one(now);
         map_gone();
         calls = 0; area_was[2] = 0; player_gets = ALL; carplay_link = LINK_NONE; carplay_size = 0;      /* its handle stays open: the other thread may be using it */
         if (phase >= WAITING) { turn_to(WAITING); end_live(LIVE_NO); }      /* there is nobody to give it back to */
         return 0;
       }
       if (again) once_more = again->due() == DUE_NOW;             /* the connected iPhone has the small size, and can connect once more */
+      followed();
     }
     map_beat(now, (int)is.session);
     static int opened;
@@ -1062,7 +1086,7 @@ static DWORD fingers(void *unused)
 }
 
 void carplay_start(void) { lock_init(&placing); pieces_init(); map_remembered(); first_size(); thread_start("carplay", worker, 0, 128 * 1024, 249); thread_start("fingers", fingers, 0, 0, 249); }
-void carplay_resize(void) { new_size = 1; }
+void carplay_resize(void) { left_alone = 0; new_size = 1; }
 void carplay_rate(void) { our_size[5] = its_way->fps(); if (!ending && (carplay_size == 1 || carplay_size == 2)) new_size = 1; }      /* only if the large size is wanted at all */
 void carplay_show(int on) { if (on && carplay_live < 0) carplay_live = LIVE_NO; wanted = on; }
 void carplay_on(int place) { full = place; place_under(); }
