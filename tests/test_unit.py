@@ -17,9 +17,9 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-STORIES = ["show", "small", "menu", "jam", "burst", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "leave", "own", "ownback", "ownend", "ownpage", "ownaway", "ownaside", "owntile", "ownopen", "ownstale", "ownlast", "ownturn", "faster", "clock", "swipes", "broken", "early", "again", "tile", "smalltile", "rival", "connecting", "eager", "eagerlate", "eagerbusy", "eagerleft", "eagerown", "eagerfirst", "eageragain", "eagerthere", "eageraway", "secondword", "iphoneleaves", "popup", "eagertile", "eageropen", "keeps", "keepsold", "keepsnew", "keepsown", "keepsloan", "keepsloans", "keepsaway", "keepsmore", "keepsend", "keepsphone", "wrongplaces", "show_new", "menu_new", "leave_new", "tile_new", "other_new", "connecting_new", "wrongplaces_new",
+STORIES = ["show", "small", "menu", "jam", "burst", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "leave", "own", "ownback", "ownend", "ownpage", "ownaway", "ownaside", "owntile", "ownopen", "ownstale", "ownlast", "ownturn", "faster", "clock", "swipes", "broken", "early", "again", "gonelate", "leftalone", "healed", "tile", "smalltile", "rival", "connecting", "eager", "eagerlate", "eagerbusy", "eagerleft", "eagerown", "eagerfirst", "eageragain", "eagerthere", "eageraway", "secondword", "iphoneleaves", "popup", "eagertile", "eageropen", "keeps", "keepsold", "keepsnew", "keepsown", "keepsloan", "keepsloans", "keepsaway", "keepsmore", "keepsend", "keepsphone", "wrongplaces", "show_new", "menu_new", "leave_new", "tile_new", "other_new", "connecting_new", "wrongplaces_new",
            "map", "mapchip", "mapkeys", "mapslow", "mapother", "map_new", "mapagain", "mapdown", "mapmixed", "mapbehind", "mapaside", "mapforgets", "mapasks", "mapsame", "mapvaries", "mapkill", "mapleft", "maptries", "mapback", "mapwrong", "mapdeaf", "maptaken", "mapstale", "maporder", "mapleaves", "mapcut", "mapcomes", "mapolder", "mapend", "share", "shareknown", "shareother", "sharedown", "sharetwice", "early4", "direct", "directother", "directfew", "directstart", "sorting", "reverse", "reverse_call", "reverse_dark", "reverse_short", "reverse_end", "reverse_new", "lateword", "replug", "nextphone", "sametime", "lateend", "twice", "twice_word", "queuelock"]
-STORIES += [s + "_30" for s in ("plane", "small", "menu", "jam", "playerless", "lateend", "silent", "nothing", "gone", "stale", "other", "wrongplaces", "closed", "refused", "back", "busy", "leave", "own", "ownpage", "ownaway", "ownaside", "owntile", "ownopen", "ownstale", "ownlast", "ownturn", "faster", "clock", "swipes", "broken", "early", "again",
+STORIES += [s + "_30" for s in ("plane", "small", "menu", "jam", "playerless", "lateend", "silent", "nothing", "gone", "stale", "other", "wrongplaces", "closed", "refused", "back", "busy", "leave", "own", "ownpage", "ownaway", "ownaside", "owntile", "ownopen", "ownstale", "ownlast", "ownturn", "faster", "clock", "swipes", "broken", "early", "again", "gonelate", "leftalone", "healed",
                                 "rival", "connecting", "nextphone", "away", "strange", "handed", "nolist", "toolate", "slow", "race", "race2", "covered", "coveredlong", "camerastream", "camerarace", "cameratwice", "camerafirst", "reverse", "reverse_call", "reverse_short", "reverse_end", "reverse_late", "reverse_twice", "reverse_left", "reverse_cross", "reverse_pending", "owner2", "reverse_gap", "reverse_jam", "reverse_popup", "camerahomesees", "camerahome", "camerahomeback", "camerahomecall", "camerahomeend", "camerahomeother", "camerahomeunplug", "saysno", "notjoined", "nokey", "opening", "twice", "notmade", "queuelock",
                                 "rejoin", "rejoinpause", "rejoinsilent", "rejoinmutekept", "rejoinagain", "rejoinagain2", "rejoinagain3", "rejoinagain4", "rejoinagain5", "rejoinagain6", "rejoinagain7", "rejoincall", "rejoinlost", "rejoinself", "rejoinpulled", "rejoinend", "rejoinyank", "rejoinlate", "rejoinjam", "rejointired", "rejoinmark", "rejoinmend", "rejoinmend2", "stillfull", "notfull", "beginjam", "beginlost", "crossed", "rejoincamera", "rejoinpending", "rejoincovered", "rejoinring", "rejoinonce", "rejoinoff", "rejoinother", "otherphone", "rejoinendjam",
                                 "drawnwell", "drawncut", "drawnturn", "drawnpile", "drawnfails", "drawnslower",
@@ -2045,6 +2045,34 @@ def again():
     check("the folder that all apps share has the same lines, and the run before", sorted(shared) == ["view.1.log", "view.log"] and shared["view.1.log"] == "the run before" and shared["view.log"].startswith("==== ") and shared["view.log"].partition("\n")[2] == own, {f: t[:200] for f, t in shared.items()})
 
 
+def anew(phone=1): Car.lives = False; running.remove("DiPO.exe"); advance(3000); Car.lives = True; running.insert(2, "DiPO.exe"); Car.stop(); Car.begin(); Car.put(Car.SESSION, phone); advance(5000)
+
+
+def gonelate():
+    connected(); live(); advance(62000)
+    anew(); check("the unit starts DiPO.exe anew, and that one has the unit's own size: ours is set again, without a tap", now_is("car", "size") == (1, 2) and picture_size() == Car.OURS, (props, picture_size()))
+    Car.connect(); check("so the iPhone comes back with the full size", until(lambda: props["pictureHeight"] == 856, 9000) and Car.size == Car.OURS[:2], (props, Car.size))
+    anew(); check("that one has ended within a minute of it: the next is left alone", now_is("car", "size") == (1, 0) and picture_size() == Car.UNIT, (props, picture_size()))
+    Car.connect(); check("and the iPhone is small", until(lambda: props["pictureHeight"] == 480, 9000) and props["size"] == 0, props)
+    Car.unplug(); advance(1500); check("until it is unplugged", now_is("car", "size") == (1, 2) and picture_size() == Car.OURS, (props, picture_size()))
+
+
+def leftalone():
+    """DiPO.exe ends each time that its first iPhone is just connecting: the size is in the settings, and not noted down for the ones after it yet"""
+    start(before=lambda: Car.put(Car.SESSION, 2)); place(4); advance(900); check("the first one has the full size", picture_size() == Car.OURS, picture_size())
+    sizes_ = [(anew(2), picture_size()[1])[1] for _ in range(3)]; check("it has ended within a minute of it: the next ones are left alone", sizes_ == [480] * 3, sizes_)
+
+
+def healed():
+    put(HOME + "data\\full-try"); start(); place(4); Car.connect(); advance(1500); press(2, 1)
+    check("the last start ended badly: the iPhone has the unit's own size", until(lambda: props["pictureHeight"] == 480, 9000) and props["size"] == 0, props)
+    check("nothing was written", not [w for w in Car.written if w[0] in (Car.CLIENT + 0x160, Car.TOLD + 0x18)], Car.written)
+    Car.unplug(); advance(1500); check("it is pulled out: now the size is set", now_is("car", "size") == (1, 2) and picture_size() == Car.OURS, (props, picture_size()))
+    mark = lambda: os.path.exists(real(HOME + "data\\full-try")); check("without a mark: if the unit is turned off now, its next start is as always", not mark())
+    Car.connect(); check("and it comes back with the full size, without a tap", until(lambda: props["pictureHeight"] == 856, 9000) and Car.size == Car.OURS[:2], (props, Car.size))
+    check("which has the mark of a first minute", mark()); advance(60000); check("and only that minute", not mark())
+
+
 def tile():
     connected(); live(); advance(1000); place(3); drawn.pop("at", None); n = len(Decoder.given); advance(3000)
     check("on the home screen its lower part goes on, all over the tile and in the same scale", drawn.get("at") == place_of(8, 320, 748, 576) and abs(drawn["part"][1] - 576 / 856) < 1e-6 and now_is("live", "pictureHeight") == (2, 856), (drawn.get("at"), props))
@@ -2735,10 +2763,10 @@ def mapleaves():
 
 
 def mapcut():
-    """the app is ended by force, so it cannot say that it goes. full-try: it leaves the picture's size alone, which nobody would put back"""
+    """the app is ended by force, so it cannot say that it goes. Nobody would put the picture's size back either: that is done by hand here, as this is about the map"""
     put(HOME + "data\\full-try"); map_on(60, pictures=20); advance(20000); leaves()
     Dim.connect(pictures=20); check("while the app is there an iPhone is told of the map, however long that is", len(Dim.told["displays"]) == 2, Dim.told); advance(1000); leaves()
-    told_then(lambda: goes(by_force=True)); advance(15000); the_cars_own()
+    told_then(lambda: goes(by_force=True)); Car.put(Car.CLIENT + 0x160, *Car.UNIT); Car.put(Car.TOLD + 0x18, *Car.UNIT[:4]); advance(15000); the_cars_own()
 
 
 def maporder():
@@ -3195,5 +3223,5 @@ broken = [hex(a) for a, n in sizes.items() if bytes(uc.mem_read(a + n, 16)) != b
 check("no write behind a block of memory", not broken, broken)
 errors = [x for x in the_log().splitlines() if "ERROR" in x or " there is no " in x]
 if VERBOSE: print(the_log())
-check("no errors in the log but those expected", STORY in ("drawncut", "drawnturn", "drawnpile", "drawnfails", "mapslow", "mapmixed", "mapbehind", "mapaside", "mapforgets", "mapsame", "mapvaries", "mapwrong", "mapdeaf", "mapother", "mapdown", "maptries", "sharedown", "sharetwice", "directstart", "broken", "silent", "ownback", "ownend", "ownturn", "busy", "eagerbusy", "keepsmore", "nothing", "gone", "stale", "other", "wrongplaces", "closed", "refused", "race", "race2", "toolate", "slow", "strange", "nolist", "notjoined", "nokey", "camerafirst", "covered", "notmade", "reverse_late", "rejoinpending", "rejoinsilent", "rejoinmutekept", "rejoinendjam", "rejoinlost", "rejointired", "rejoinmend", "rejoinmend2", "reverse_jam", "rejoinjam", "beginjam", "beginlost", "crossed") or CASE == "map_new" or not errors, errors)
+check("no errors in the log but those expected", STORY in ("drawncut", "drawnturn", "drawnpile", "drawnfails", "mapslow", "mapmixed", "mapbehind", "mapaside", "mapforgets", "mapsame", "mapvaries", "mapwrong", "mapdeaf", "mapother", "mapdown", "maptries", "sharedown", "sharetwice", "directstart", "broken", "silent", "ownback", "ownend", "ownturn", "busy", "eagerbusy", "keepsmore", "nothing", "gone", "gonelate", "leftalone", "stale", "other", "wrongplaces", "closed", "refused", "race", "race2", "toolate", "slow", "strange", "nolist", "notjoined", "nokey", "camerafirst", "covered", "notmade", "reverse_late", "rejoinpending", "rejoinsilent", "rejoinmutekept", "rejoinendjam", "rejoinlost", "rejointired", "rejoinmend", "rejoinmend2", "reverse_jam", "rejoinjam", "beginjam", "beginlost", "crossed") or CASE == "map_new" or not errors, errors)
 sys.exit(1 if fails else 0)
