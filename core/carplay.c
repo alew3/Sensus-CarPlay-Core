@@ -824,11 +824,13 @@ static void place_under(void)
 /* ---- the thread that does all this ---- */
 /* 1: this page is gone, and "CarPlay" was the menu's last word before the phone was asked and is it still. So the car's own CarPlay page may be what
  * comes now, and DiPO.exe would pass over the menu's "CarPlay" for it: if the car took the screen here, that page would stay black. Only with a picture
- * that it can show */
+ * that it can show. Not on a 3.0: our picture has ended the unit's own player there, and DiPO.exe loads that only before a stream's first picture (see
+ * graph30.c). The phone's stream would go on without that player, so the page would stay black all the same, and the ring would fill up. NOT seen in a
+ * car, only in the emulator with a stand-in that was changed to do that: the one in the tests lets the player live on */
 static int for_its_page(void)
 {
   int small = stream_is.height > 0 && stream_is.width <= (int)unit_size[0] && stream_is.height <= (int)unit_size[1];
-  return phase == OURS && said == SAID_CARPLAY && small && (full != PLACE_FULL || ending) && word(build->status) == SAID_CARPLAY;
+  return !its_way->under && phase == OURS && said == SAID_CARPLAY && small && (full != PLACE_FULL || ending) && word(build->status) == SAID_CARPLAY;
 }
 static __attribute__((noinline)) void end_live(int how)
 {
@@ -934,7 +936,10 @@ static int find(u32 now)
 
 /* 1: this page has just gone, and the menu has said nothing yet. If the car's own CarPlay page is what comes instead, that is on the same tap, so the
  * menu's word for it comes just before or just after. car_takes() has "CarPlay" noted for a moment, and DiPO.exe passes over a word that is noted
- * already: said right then, it would be lost, and that page would stay black. So the menu has a second before the screen is given back */
+ * already: said right then, it would be lost, and that page would stay black. So the menu has a second before the screen is given back.
+ * Not on a 3.0: our picture has ended the unit's own player there, and DiPO.exe loads that only before a stream's first picture (see graph30.c). If the
+ * phone kept the screen for that second, its stream would go on without that player, and the page would stay black for any "CarPlay" said in it. NOT
+ * seen in a car, only in the emulator with a stand-in that was changed to do that: the one in the tests lets the player live on */
 static __attribute__((noinline)) int word_may_come(u32 now)
 {
   enum { WORD_MS = 1000 };
@@ -1017,7 +1022,7 @@ IN_RUN int run(const picture_way *way, u32 looked)
     int waits = way->under && !go && carplay_lent && carplay_link == LINK_PHONE;
     if (waits && carplay_live > 0) { LOG("[car] not in full view any more: the end of the loan is waited for"); carplay_live = LIVE_NO; }
     if (way->under && go && carplay_live == LIVE_NO) carplay_live = LIVE_ASKED;
-    if (!waits && (!go || carplay_link != LINK_PHONE)) { if (word_may_come(now)) continue; LOG("[car] %s", !wanted ? "stopped" : !full ? "not on the screen any more" : "the iPhone is gone"); end_live(LIVE_NO); continue; }
+    if (!waits && (!go || carplay_link != LINK_PHONE)) { if (!way->under && word_may_come(now)) continue; LOG("[car] %s", !wanted ? "stopped" : !full ? "not on the screen any more" : "the iPhone is gone"); end_live(LIVE_NO); continue; }
     if (once_more) { LOG("[car] the iPhone's picture is small, and it may connect once more now"); end_live(LIVE_ASKED); continue; }      /* it had to wait: a call, the camera */
 
     if (phase == OURS && is.status != said) {          /* the menu shows something else: a call, the camera, a message. It has taken the screen back itself */
