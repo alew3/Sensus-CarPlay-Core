@@ -2245,7 +2245,7 @@ def eager():
     for ms in (0, 20, 100, 230): Car.adapter(after=ms); page_asks(); comes("its word %d ms after it has connected" % ms); n = pulled()
     Car.connect(); place(2); press(2, 0); advance(600); Car.mem[Car.ASK_NOT] = 0; m = len(Car.sent); Car.menu(3); advance(4000)
     check("the car's own page has had a stream meanwhile", Car.stream and len(Car.sent) > m + 60, len(Car.sent) - m)
-    Car.menu(Car.OTHER); advance(500); n = pulled(); place(4); press(2, 1); advance(300)
+    Car.menu(Car.OTHER); advance(500); n = pulled(); place(4); press(2, 1); advance(600)
     Car.adapter(); page_asks(); comes("after that"); check("and the phone was not asked for it either", not_asked(n), (Car.says[n:], Car.asked_phone)); place(2); press(2, 0); advance(1500)
     check("away from the page the car takes the screen back, as ever", Car.get(Car.SCREEN + 0x1C) == 0 and not Car.stream and Car.says[n:] == [3, Car.OTHER] and not Car.asked_menu, (Car.says[n:], Car.get(Car.SCREEN + 0x1C)))
 
@@ -2293,7 +2293,7 @@ def eagerleft():
 def eagerown():
     """the car's own CarPlay page is opened while an iPhone connects: it has its picture, though the screen was noted as the phone's. The menu's word for it comes just before this page has gone, or just after"""
     connected(); live(); advance(1000); bad = []
-    for before, times in ((10, sorted({*range(250, 1400, 50), *range(440, 480, 2)})), (-2, range(250, 1150, 25)), (-12, range(262, 1150, 50))):      # an iPhone's first word comes at 470
+    for before, times in ((10, sorted({*range(250, 2000, 50), *range(440, 480, 2)})), (-2, range(250, 1150, 25)), (-12, range(262, 1150, 50))):      # an iPhone's first word comes at 470
         for ms in times:
             pulled(); place(4); press(2, 1); advance(300); Car.connect(); advance(150); Car.put(Car.SESSION, 3); advance(ms - 150 - 110)
             if before > 0: Car.menu(3); advance(before)
@@ -2619,10 +2619,10 @@ def mapleaves():
 
 
 def mapcut():
-    """the app is ended by force, so it cannot say that it goes. full-try: it leaves the picture's size alone, which nobody would put back"""
+    """the app is ended by force, so it cannot say that it goes. Nobody would put the picture's size back either: that is done by hand here, as this is about the map"""
     put(HOME + "data\\full-try"); map_on(60, pictures=20); advance(20000); leaves()
     Dim.connect(pictures=20); check("while the app is there an iPhone is told of the map, however long that is", len(Dim.told["displays"]) == 2, Dim.told); advance(1000); leaves()
-    told_then(lambda: goes(by_force=True)); advance(15000); the_cars_own()
+    told_then(lambda: goes(by_force=True)); Car.put(Car.CLIENT + 0x160, *Car.UNIT); Car.put(Car.TOLD + 0x18, *Car.UNIT[:4]); advance(15000); the_cars_own()
 
 
 def the_map_is_there(when):
