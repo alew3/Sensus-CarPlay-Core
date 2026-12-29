@@ -17,9 +17,9 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-STORIES = ["show", "small", "menu", "jam", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again", "tile", "smalltile", "rival", "connecting", "wrongplaces", "show_new", "menu_new", "leave_new", "tile_new", "other_new", "connecting_new", "wrongplaces_new",
+STORIES = ["show", "small", "menu", "jam", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again", "logs", "longlogs", "stickslow", "stickpulled", "stickfull", "tile", "smalltile", "rival", "connecting", "wrongplaces", "show_new", "menu_new", "leave_new", "tile_new", "other_new", "connecting_new", "wrongplaces_new",
            "map", "mapchip", "mapkeys", "mapslow", "mapother", "map_new", "mapdown", "maptries", "mapback", "mapwrong", "mapdeaf", "maptaken", "share", "shareknown", "shareother", "sharedown", "sharetwice", "early4", "direct", "directother", "directfew", "directstart", "sorting", "reverse", "reverse_call", "reverse_dark", "reverse_short", "reverse_end", "reverse_new", "lateword", "replug", "sametime", "lateend", "twice", "twice_word", "queuelock"]
-STORIES += [s + "_30" for s in ("plane", "small", "menu", "jam", "playerless", "lateend", "silent", "nothing", "gone", "stale", "other", "wrongplaces", "closed", "refused", "back", "busy", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again",
+STORIES += [s + "_30" for s in ("plane", "small", "menu", "jam", "playerless", "lateend", "silent", "nothing", "gone", "stale", "other", "wrongplaces", "closed", "refused", "back", "busy", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again", "logs", "longlogs", "stickslow", "stickpulled", "stickfull",
                                 "rival", "connecting", "nextphone", "away", "strange", "handed", "nolist", "toolate", "slow", "race", "race2", "covered", "coveredlong", "camerastream", "camerarace", "cameratwice", "camerafirst", "reverse", "reverse_call", "reverse_short", "reverse_end", "reverse_late", "reverse_twice", "reverse_left", "reverse_cross", "reverse_pending", "owner2", "reverse_gap", "reverse_jam", "reverse_popup", "camerahomesees", "camerahome", "camerahomeback", "camerahomecall", "camerahomeend", "camerahomeother", "camerahomeunplug", "saysno", "notjoined", "nokey", "opening", "twice", "notmade", "queuelock",
                                 "rejoin", "rejoinpause", "rejoinsilent", "rejoinmutekept", "rejoinagain", "rejoinagain2", "rejoinagain3", "rejoinagain4", "rejoinagain5", "rejoinagain6", "rejoinagain7", "rejoincall", "rejoinlost", "rejoinself", "rejoinpulled", "rejoinend", "rejoinyank", "rejoinlate", "rejoinjam", "rejointired", "rejoinmark", "rejoinmend", "rejoinmend2", "stillfull", "notfull", "beginjam", "beginlost", "crossed", "rejoincamera", "rejoinpending", "rejoincovered", "rejoinring", "rejoinonce", "rejoinoff", "rejoinother", "otherphone", "rejoinendjam",
                                 "drawnwell", "drawncut", "drawnturn", "drawnpile", "drawnfails", "drawnslower")] + ["race", "race2"]
@@ -204,7 +204,7 @@ layout = (0, 0, 0, 0, 0, 0, 0)
 running, free_mb = ["nk.exe", "QtArbiter.exe", "DiPO.exe", EXE], 2000
 owned = []                                                                   # names that other programs have
 SHARED_LOGS = "\\HDD3\\homebrew\\logs\\" + EXE[:-4]                         # ihu/applog.h
-MAY_WRITE = re.compile(re.escape(HOME) + r"data|^\\UH\d\\CarPlay-logs\\view-\d+\.log$|^\\HDD3\\homebrew(\\logs(\\%s(\\view(\.\d)?\.log)?)?)?$" % EXE[:-4], re.I)
+MAY_WRITE = re.compile(re.escape(HOME) + r"data|^\\UH\d\\CarPlay-logs\\(view-\d+|shared-[\d-]+)\.log$|^\\HDD3\\homebrew(\\logs(\\%s(\\view(\.\d)?\.log)?)?)?$" % EXE[:-4], re.I)
 
 
 class Share:
@@ -239,6 +239,23 @@ class Share:
 
 
 uc.mem_map(Share.AT, Share.SIZE)
+
+
+class Stick:
+    """a USB stick: how many bytes of logs it holds, how long each write takes, which files were opened for one, and what a story has happen at one"""
+    holds, takes, wrote = NEVER, 0, []
+
+    def at_write(name, at): pass
+    def has(f): return os.path.relpath(f.name, UNIT).startswith("UH")
+    def fits(f, n):
+        """how much of a write gets there; None: it is gone"""
+        folder, name = os.path.split(f.name); Stick.at_write(name, f.tell())
+        if f.closed: return None
+        f.flush(); return max(0, min(n, Stick.holds - sum(os.path.getsize(os.path.join(folder, x)) for x in os.listdir(folder))))
+    def pull():
+        """it is pulled out, and what was open on it is no file any more"""
+        [f.close() for f in files.values() if hasattr(f, "name") and Stick.has(f)]; shutil.rmtree(real("\\pulled"), ignore_errors=True); os.rename(real("\\UH1"), real("\\pulled"))
+    def back(at_write=lambda name, at: None): Stick.at_write = at_write; os.rename(real("\\pulled"), real("\\UH1")); Stick.wrote.clear()
 
 
 class Decoder:
@@ -331,10 +348,13 @@ def on_call(_uc, at, _size, _):
         p = changes(name) if w else real(name)
         try:
             r = handle(open(p, "rb" if not w else "r+b" if how == 3 or how == 4 and os.path.exists(p) else "w+b"))
+            if w and Stick.has(files[r]): Stick.wrote.append(os.path.basename(p))
         except OSError: r, last_error = 0xFFFFFFFF, 2
     elif n == "ReadFile": d = files[arg(0)].read(arg(2)); uc.mem_write(arg(1), d); w32(arg(3), len(d)); r = 1
     elif n == "WriteFile":
-        text = bytes(uc.mem_read(arg(1), arg(2))); files[arg(0)].write(text); w32(arg(3), arg(2)); r = 1
+        text = bytes(uc.mem_read(arg(1), arg(2))); f = files[arg(0)]; stick = Stick.has(f); there = Stick.fits(f, len(text)) if stick else len(text)
+        if there is not None: f.write(text[:there]); w32(arg(3), there); r = 1      # a full one says no more than how much it took
+        if stick and Stick.takes: return pause("WriteFile", now + Stick.takes, None, lambda: r)
         if STORY == "rejoinpending" and b"session is to end" in text and not Car.pended:      # the menu says "camera", and DiPO.exe has not come to it yet. It never does if the app's call takes its place
             Car.pended = True; w32(Car.QUEUE + 20, 0, 0); soon_done.append((now + 60, lambda: Car.said(0) if (u32(Car.QUEUE + 20), u32(Car.QUEUE + 24)) == (0, 0) else Car.wiped.append(now)))
         if STORY == "rejoinyank" and b"next session is to begin" in text and Car.get(Car.SESSION) == 2: Car.unplug()
@@ -343,13 +363,15 @@ def on_call(_uc, at, _size, _):
         f = files[arg(0)]
         if f.writable(): f.flush()
         r = os.fstat(f.fileno()).st_size
-    elif n == "FlushFileBuffers": files[arg(0)].flush(); r = 1
+    elif n == "FlushFileBuffers": f = files[arg(0)]; r = 0 if f.closed else f.flush() or 1
     elif n in ("CloseHandle", "CloseToolhelp32Snapshot", "FindClose"):
         f = files.pop(arg(0), None); r = 1
         if hasattr(f, "close"): f.close()
     elif n in ("DeleteFileW", "MoveFileW", "CreateDirectoryW"):
-        p = changes(wstr(arg(0)))
-        try: os.remove(p) if n[0] == "D" else os.mkdir(p) if n[0] == "C" else os.rename(p, changes(wstr(arg(1)))); r = 1
+        p = changes(wstr(arg(0))); to = n[0] == "M" and changes(wstr(arg(1)))
+        try:
+            if any(getattr(f, "name", "") == p for f in files.values()) or to and os.path.exists(to): raise OSError      # one that is open stays as it is, and none is moved over another
+            os.remove(p) if n[0] == "D" else os.mkdir(p) if n[0] == "C" else os.rename(p, to); r = 1
         except OSError: pass
         if STORY == "rejoinendjam" and p.endswith("rejoin-try"): return pause("DeleteFileW", now + 60, None, lambda: 1)      # the worker does not get the processor for a while
     elif n == "GetFileAttributesW": p = real(wstr(arg(0))); r = 0xFFFFFFFF if not os.path.exists(p) else 0x10 if os.path.isdir(p) else 0x80
@@ -450,6 +472,7 @@ def on_call(_uc, at, _size, _):
     # Qt
     elif n == "?fromWCharArray@QString@@SA?AV1@PBGH@Z": t = wstr(arg(1), arg(2)); a = alloc(2 * len(t) + 2); wput(a, t); w32(arg(0), a); r = arg(0)
     elif n.startswith("?utf16@"): r = u32(arg(0))
+    elif n.startswith("?qInstallMessageHandler"): links["qt"] = arg(0)
     elif n.startswith("?fromLocalFile"): w32(arg(0), u32(arg(1))); r = arg(0)
     elif n.startswith("?setSource"): props["source"] = wstr(u32(arg(1)))
     elif n == "??0QVariant@@QAA@H@Z": w32(arg(0), arg(1)); r = arg(0)
@@ -1844,14 +1867,103 @@ def early():
 
 
 def again():
-    put(HOME + "data\\full-try"); put(HOME + "data\\plain-try"); [put(HOME + "data\\out\\view-000%d.log" % i, b"run %d" % i) for i in (1, 4, 5)]; os.makedirs(real("\\UH3\\CarPlay-logs")); put(SHARED_LOGS + "\\view.log", b"the run before"); start(); advance(1000)
+    put(HOME + "data\\full-try"); put(HOME + "data\\plain-try"); [put(HOME + "data\\out\\view-000%d.log" % i, b"run %d" % i) for i in (1, 4, 5)]; os.makedirs(real("\\UH3\\CarPlay-logs")); put(SHARED_LOGS + "\\view.log", b"the run before, 2026-12-25"); start(); advance(1000)
     check("the unit went down within a minute of the last start: the size is left alone", not Car.written and props["size"] == 0, Car.written)
     check("nothing was drawn without anti-aliasing at the last start: it is on, and stays so", props.get("samples") == 8 and os.path.exists(real(HOME + "data\\plain-try")), props)
     check("but only this once", not os.path.exists(real(HOME + "data\\full-try")))
     press(1, 1); advance(600); check("and a tap sets it", picture_size() == Car.OURS)
-    advance(12000); to = real("\\UH3\\CarPlay-logs"); check("the logs that are kept go to the stick, the older ones too", sorted(os.listdir(to)) == ["view-000%d.log" % i for i in (4, 5, 6)] and open(to + "/view-0005.log").read() == "run 5", os.listdir(to))
+    advance(12000); to = real("\\UH3\\CarPlay-logs"); check("the logs that are kept go to the stick, the older ones too", sorted(os.listdir(to)) == ["shared-2026-12-25.log"] + ["view-000%d.log" % i for i in (1, 4, 5, 6)] and open(to + "/view-0005.log").read() == "run 5", os.listdir(to))
     shared = {f: open(os.path.join(real(SHARED_LOGS), f), encoding="latin-1", newline="").read() for f in os.listdir(real(SHARED_LOGS))}; own = open(real(HOME + "data\\out\\view-0006.log"), encoding="latin-1", newline="").read()
-    check("the folder that all apps share has the same lines, and the run before", sorted(shared) == ["view.1.log", "view.log"] and shared["view.1.log"] == "the run before" and shared["view.log"].startswith("==== ") and shared["view.log"].partition("\n")[2] == own, {f: t[:200] for f, t in shared.items()})
+    check("the folder that all apps share has the same lines, and the run before", sorted(shared) == ["view.1.log", "view.log"] and shared["view.1.log"] == "the run before, 2026-12-25" and shared["view.log"].startswith("==== ") and shared["view.log"].partition("\n")[2] == own, {f: t[:200] for f, t in shared.items()})
+
+
+OUT, STICK = HOME + "data\\out", "\\UH1\\CarPlay-logs"
+def there(folder): return {f: open(os.path.join(real(folder), f), "rb").read() for f in os.listdir(real(folder))}
+def lengths(is_, wanted): return {f: (len(is_.get(f, b"")), len(wanted.get(f, b""))) for f in {**is_, **wanted} if is_.get(f) != wanted.get(f)}      # what is wrong
+
+
+def earlier(i, size, shared=False):
+    """the log of a run from before; one with a higher i was later. shared: as it is in the folder that all apps share, with a line in front"""
+    line = "==== %s view, 2026-12-%02d 09:05:07 UTC by the unit's clock, 71 s after the unit started\r\n" % (EXE[:-4], i) if shared else ""
+    return (line + "   71.%03d       [log] run %d, 2026-12-%02d 10:05:07 by the unit's clock; the numbers in front are seconds since the unit started\r\n" % (i, i, i)).encode().ljust(size, b".")
+
+
+def left(own, shared):
+    """what earlier runs have left on the unit; shared: the last one first. Returns what a stick is to get of it under which name: the last of these moves on to view.10.log, which there is not"""
+    for i, x in own.items(): put(OUT + "\\view-%04d.log" % i, x)
+    for i, x in enumerate(shared): put(SHARED_LOGS + ("\\view.%d.log" % i if i else "\\view.log"), x)
+    os.makedirs(real(STICK), exist_ok=True)
+    return {**{"view-%04d.log" % i: x for i, x in own.items() if i > max(own) - 9}, **{"shared-%s.log" % "-".join(re.findall(r"\d+", x.decode().partition("\n")[0])): x for x in shared[:9]}}
+
+
+def say(text):
+    """a line for the log, as Qt has the app write one"""
+    a = alloc(2 * len(text) + 2); wput(a, text); w32(SCRATCH + 160, a); call(links["qt"], 0, 0, SCRATCH + 160)
+
+
+def nothing_open(): still = [getattr(f, "name", f) for f in files.values() if not isinstance(f, str)]; check("nothing stays open but this run's two logs on the unit", len(still) == 2, still)
+
+
+def logs():
+    """the app has been started often: what is left of the runs before goes to the stick, also what only the folder that all apps share still has"""
+    shared = [earlier(30 - i, 20000, True) for i in range(10)]; shared[4] = b" 3712.345     . [speed] a second: 60 came, 60 decoded\r\n" * 400      # a long run goes on in a second file, without the line in front
+    own = {i: earlier(i, 900 + 3000 * i) for i in range(1, 13)}; want = left(own, shared); older = sorted(x for x in want if "-2026-" in x)
+    was = {"view-0001.log": own[1], "view-0008.log": own[8], "view-0009.log": own[9][:5000], "view-0010.log": own[10].replace(b"run 10", b"run 99"), older[3]: want[older[3]], "shared-2026-11-01-08-00-00-9.log": b"gone from the unit"}
+    for f, x in was.items(): put(STICK + "\\" + f, x)
+    start(); advance(9000); is_ = there(STICK); mine = is_.pop("view-0013.log", b"")
+    check("the unit keeps the logs of nine runs besides this one", sorted(os.listdir(real(OUT))) == ["view-%04d.log" % i for i in range(4, 14)], sorted(os.listdir(real(OUT))))
+    check("the stick gets all of them, and all that the shared folder has from before, each under a name of its own; the one that was cut and the one of another unit are whole and right", is_ == {**was, **want}, lengths(is_, {**was, **want}))
+    check("this run's is there first", mine and Stick.wrote[0] == "view-0013.log" and there(OUT)["view-0013.log"].startswith(mine), Stick.wrote[:3])
+    check("what it had in whole is not written again: it may be pulled out at any time", not {"view-0001.log", "view-0008.log", older[3], "shared-2026-11-01-08-00-00-9.log"} & {*Stick.wrote}, Stick.wrote)
+    at = []; Stick.at_write = lambda name, where: at.append(where); Stick.wrote.clear(); place(4); advance(25000); new = there(STICK)["view-0013.log"]
+    check("after that only what is new in this run's log is added, every ten seconds", {*Stick.wrote} == {"view-0013.log"} and min(at) >= len(mine) and len(new) > len(mine) and there(OUT)["view-0013.log"].startswith(new), (Stick.wrote, at, len(mine), len(new)))
+    nothing_open()
+
+
+def longlogs():
+    """some logs are as long as they can get: together they do not take more room than when three were kept"""
+    for i, size in ((9, 0xC80000), (8, 0xC80000), (7, 200), (6, 200), (5, 200), (4, 0xC80000), (3, 200)): put(OUT + "\\view-%04d.log" % i); os.truncate(real(OUT + "\\view-%04d.log" % i), size)
+    start(); check("two of those and the short ones between are kept, but not the third one, nor what is older", sorted(os.listdir(real(OUT))) == ["view-%04d.log" % i for i in range(5, 11)], sorted(os.listdir(real(OUT))))
+
+
+def stickslow():
+    """a stick that takes 0.3 seconds for each write, while a picture runs"""
+    want = left({i: earlier(i, 40000) for i in (1, 2)}, [earlier(30, 40000, True), earlier(29, 200000, True)]); Stick.takes = 300; connected(); live()
+    seen = lambda: len(Decoder.given) if OLD else drawn["n"]; busy = lambda: not all(x in os.listdir(real(STICK)) for x in want)
+    until(lambda: any(x.startswith("shared") for x in Stick.wrote)); late.clear(); n, then = seen(), now; say("said while the stick is busy"); advance(250)
+    in_shared = lambda: there(SHARED_LOGS); check("this run's log goes on on the unit, in both places", all(b"said while" in x for x in (there(OUT)["view-0003.log"], in_shared()["view.log"])) and busy(), Stick.wrote)
+    for _ in range(6): [say("a long line " * 85) for _ in range(100)]; advance(200)
+    advance(400); check("60 pictures a second all the while, each as soon as it is decoded", busy() and seen() - n > .058 * (now - then) and max(late, default=0) < 1, (seen() - n, now - then, max(late, default=0), Stick.wrote[-1]))
+    shared = in_shared(); check("it gets longer than 512 kB while an older one is being read and so cannot move on: no line is lost there", len(shared["view.log"]) > 600000 and shared["view.log"].partition(b"\n")[2] == there(OUT)["view-0003.log"], {f: len(x) for f, x in shared.items()})
+    Stick.takes = 0; advance(11000); is_ = there(STICK); mine = is_.pop("view-0003.log")
+    check("in the end the stick has all of them", is_ == want and len(mine) > 600000 and there(OUT)["view-0003.log"].startswith(mine), lengths(is_, want))
+    order = [x for i, x in enumerate(Stick.wrote) if not i or x != Stick.wrote[i - 1]]
+    check("what this run has said meanwhile did not have to wait for all of them", order[:4] == ["view-0003.log", sorted(want)[0], "view-0003.log", sorted(want)[1]], order)
+
+
+def stickpulled():
+    """the stick is pulled out as the first log is begun, and once more in the middle of an older one, and comes back; then another one takes its place"""
+    want = left({i: earlier(i, 40000) for i in range(1, 6)}, [earlier(30 - i, 40000, True) for i in range(3)]); all_ = lambda: {f: x for f, x in there(STICK).items() if f != "view-0006.log"} == want
+    Stick.at_write = lambda name, at: Stick.pull(); start(); advance(9000); cut = there("\\pulled\\CarPlay-logs"); check("it is pulled out at the first byte of this run's log", cut == {"view-0006.log": b""}, {f: len(x) for f, x in cut.items()})
+    Stick.back(lambda name, at: name == "view-0003.log" and at and Stick.pull()); advance(11000); cut = there("\\pulled\\CarPlay-logs")
+    check("put in again, it gets this run's log and the older ones, until it is pulled out in the middle of one", len(cut["view-0006.log"]) > 1000 and 0 < len(cut["view-0003.log"]) < 40000 and "view-0002.log" in cut and "view-0004.log" not in cut, {f: len(x) for f, x in cut.items()})
+    Stick.back(); advance(11000); check("put in once more, it gets the rest, and that one in whole", all_(), lengths(there(STICK), want))
+    check("but not once more what it has", {*Stick.wrote} == {"view-0003.log", "view-0004.log", "view-0005.log", "view-0006.log"}, Stick.wrote)
+    Stick.pull(); os.makedirs(real(STICK)); advance(11000); check("another one that takes its place gets all of them too", all_() and "view-0006.log" in os.listdir(real(STICK)), lengths(there(STICK), want))
+    nothing_open()
+
+
+def stickfull():
+    """there is room on the stick for three older logs and a half"""
+    want = left({i: earlier(i, 40000) for i in range(1, 6)}, []); put(STICK + "\\view-0005.log", want["view-0005.log"]); Stick.holds = 40000 * 4 + 30000
+    start(); advance(9000); is_ = there(STICK); check("none is there in half, and the one from before is still whole", {f: is_[f] == want.get(f) for f in is_ if f != "view-0006.log"} == {"view-000%d.log" % i: True for i in (1, 2, 3, 5)}, lengths(is_, want))
+    Stick.wrote.clear(); place(4); advance(25000); check("the room that is left is for this run's log, and no older one is tried again", {*Stick.wrote} == {"view-0006.log"} and len(there(STICK)["view-0006.log"]) > len(is_["view-0006.log"]), Stick.wrote)
+    Stick.holds = sum(len(x) for x in there(STICK).values()); Stick.wrote.clear(); place(3); advance(25000); check("nor when that does not fit any more either", {*Stick.wrote} == {"view-0006.log"}, Stick.wrote)
+    check("the unit's own log says it once", there(OUT)["view-0006.log"].count(b"then it was full or gone") == 1, the_log()[-600:])
+    Stick.pull(); put(STICK + "\\view-0001.log", want["view-0001.log"][:20000]); Stick.holds = 30000; advance(25000); is_ = there(STICK); part = is_.get("view-0001.log", b"")
+    check("another one has the beginning of an older one, and no room for the rest: it keeps what it has", len(part) >= 20000 and want["view-0001.log"].startswith(part) and sorted(is_) == ["view-0001.log", "view-0006.log"], lengths(is_, want))
+    Stick.pull(); os.makedirs(real(STICK)); Stick.holds = 1000; advance(25000); check("one that is full from the start gets the beginning of this run's log, and nothing else", there(STICK) == {"view-0006.log": there(OUT)["view-0006.log"][:1000]}, {f: len(x) for f, x in there(STICK).items()})
+    nothing_open()
 
 
 def tile():
