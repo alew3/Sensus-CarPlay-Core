@@ -675,7 +675,7 @@ static int open_ring(void)
   if (!ring) {
     volatile ring_map *r = shared(L"DIPOQUEUEMEM");
     if (!r) return 0;
-    if (r->magic != 0x11435612) { LOGE("[ring] another form: %x", r->magic); return 0; }
+    if (r->magic != 0x11435612) { LOGE("[ring] another form: %x", r->magic); UnmapViewOfFile((const void *)r); return 0; }
     ring_lock = CreateMutexW(0, 0, L"DIPOQUEUELOCK"); ring_event = CreateEventW(0, 0, 0, L"DIPOQUEUEEVENT");
     if (!(picture = ihu_alloc(RING)) || !ring_lock || !ring_event) return 0;
     ring = r;
@@ -1180,8 +1180,8 @@ IN_RUN int run(const picture_way *way, u32 looked)
     }
     map_beat(now, (int)is.session);
     if (!way->under && begins_with) { u32 size = begins_with; begins_with = 0; map_middle((int)(size >> 16), (int)(size & 0xFFFF)); }      /* the car's own page may show it, and this app be closed */
-    static int opened;
-    if (!opened && carplay_link == LINK_PHONE) { opened = 1; open_ring(); }
+    static u32 opened, opened_at;                      /* It may be made only after the iPhone has come. Tried a few times only: shared() makes a small one for a moment if there is none */
+    if (!ring && carplay_link == LINK_PHONE && opened < 5 && now - opened_at >= 1000) { opened++; opened_at = now; open_ring(); }
     if (!way->under && phase < OURS) { if (phase < WAITING) note_early(now); else note_wait(now); go = go && wanted; }
     if (phase < WAITING) {
       if (!go) { if (phase) turn_to(IDLE); connecting = 0; if (carplay_live > 0) carplay_live = LIVE_NO; continue; }      /* it may be another one that is there when the app is on the screen again */
