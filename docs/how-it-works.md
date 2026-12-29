@@ -43,6 +43,10 @@ The car's own CarPlay page cannot show the larger picture. So both are the car's
 view, also if the app goes on running behind that page, and ours once the app is opened or in full view again. An iPhone gets the size of the page that was used
 last; `data\theirs` keeps that for the app's next start. It keeps its size until it is connected again, so it has to be unplugged once after each change.
 
+An iPhone that connects while the app is closed comes up on the car's own CarPlay page, by itself. So once the app has had an iPhone and that is unplugged, the page that is open counts: if the app is
+closed for a second then, the next iPhone gets the car's size too, until the app is opened again. This is left out before the first iPhone, which may come late after the car's start, and while the camera
+or a call covers the app. It is not kept for the app's next start.
+
 How many pictures really come is up to the iPhone.
 
 ## 2. Getting the picture
@@ -69,7 +73,9 @@ comes within 5 seconds, the note is taken back and the page has its button, as a
 CarPlay, by the car's symbol on its page. One that was connected before the app was there may be either, and is waited for 1.5 seconds: the adapter's next stream began within a second each time.
 
 Before the call, `take()` notes the screen as the phone's already. Then `DiPO.exe` asks the iPhone, but does not ask the menu to switch to
-the car's own CarPlay page, which would end the app.
+the car's own CarPlay page, which would end the app. Before the iPhone takes the screen it may say once more that the car has it, which undoes that note: seen once in a car, within 44 ms after it was asked,
+where a route had just gone on. The menu switched to the car's own page, and the app was ended. So until the stream runs `note_on()` puts the note there again within 4 ms, unless the menu has said something
+else. If the iPhone takes the screen sooner than that after its word, the app is still ended.
 
 To give the screen back, the core has "CarPlay" noted for a moment and then says "other". `DiPO.exe` passes over a word that it has noted already. So a
 "CarPlay" that the menu says in that moment is lost, and the car's own CarPlay page stays black. As one tap can close the app's page and open that one,
@@ -113,6 +119,10 @@ unit has its length in front.
 The core reads along without taking anything out. But the decoder of the car's player fails with a picture larger than 748 × 480. So `guard()`,
 a thread that is more urgent than the player, takes large pictures out before the player sees them. The player then goes on waiting for its
 first picture. Pictures in the car's own size are left to it.
+
+Whoever writes the ring does not wait then, so all has to be read in time. The ring holds 450 KB. An adapter in the iPhone's place keeps what its iPhone draws until it has the screen for it, and sends all of that at once: in a
+car 48 pictures within 0.11 seconds, 60 and 61 within 0.6. The decoder needed up to a tenth of a second to come to the first one, and the ring ran over before that. So up to 128 pictures can wait for the decoder
+(`SLOTS` in `video.c`). With 24, pieces were lost two times of three, and the phone had to be asked again: two seconds without a picture. Mostly one or two wait.
 
 ## 4. Decoding and drawing
 
@@ -200,10 +210,12 @@ A pulled cable does not end the stream inside `DiPO.exe`, so a phone that connec
 **One answer for each connection.** `/info` names the second screen, and the answer to the first SETUP says that it may be used (`enabledFeatures`). An iPhone that got only the first of the two asked for no map
 and ended the session (in a car). It asks for SETUP first and for `/info` a tenth of a second later, but nothing says that it has to. So the first question of a connection decides, and the other one gets the same answer.
 
-**An adapter that mixes up the two screens is told of one.** It is known by its picture: the middle screen comes in 640 × 384, which no iPhone is told for it. What it says of itself in its first SETUP is made into
+**An adapter that mixes up the two screens is told of one.** It is known by its picture: the middle screen comes in 640 × 384, which no iPhone is told for it. `guard()` sees the size of each stream as it begins, so this is
+noticed on the car's own CarPlay page too, with the app closed behind it. What it says of itself in its first SETUP is made into
 one number: which of 24 words are there, the numbers of its AirPlay and its system, and whether its address was made as Linux does it. That number is kept (`data\map-not-0` to `-3`), and from its next connection
 on such an adapter is told of the middle screen only. All others have the map as ever. If that number is of no use, as an iPhone says the same of itself or the adapter says something else each time, the map is turned
-off (`DIM_MIXED_UP`). What adapters really say has not been seen yet: the log tells the number and what it was made of.
+off (`DIM_MIXED_UP`). In a car an adapter had 10 of the words, the numbers 566, 0 and 19, and an address as Linux makes it, the same each time. An iPhone there had 13 words and 1015, 27 and 24. While the map is turned off
+nothing is known of who connects, as `DiPO.exe` is left alone then.
 
 **No picture may be left out.** The iPhone sends one whole picture by itself, the first. If it is gone, as when the app is opened while the iPhone is
 connected, `ask_for_key()` in `map.c` asks for another with `forceKeyFrame`. The screen's `uuid` has to be in `params`: beside the type, as

@@ -387,7 +387,7 @@ static DWORD show_thread(void *unused)
     unsigned newest = map_pictures;
     int w = 0, h = 0;
     if (!(y = map_look(&uv, &w, &h))) { if (buffers || aside.on) put_back(); Sleep(100); continue; }
-    if (seen != newest && t - last >= (u32)map_gap() && t - last >= 2 * cost && video_room() > 18) { number++; last = t; seen = newest; }
+    if (seen != newest && t - last >= (u32)map_gap() && t - last >= 2 * cost && video_waits() < 6) { number++; last = t; seen = newest; }
     int n = planes(p, 0);
     for (int i = 0; i < n; i++) {
       if (p[i].middle || !p[i].kind || (p[i].hidden && aside_never)) continue;      /* a hidden one painted over would show the car's own map at every change */

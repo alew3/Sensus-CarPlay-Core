@@ -39,7 +39,14 @@ void (*volatile video_came)(void);
 volatile int video_failed;
 
 /* ---- the queue from carplay.c ---- */
+#ifdef SECOND
 #define SLOTS 24
+#else
+/* An adapter in the iPhone's place keeps what its iPhone draws until it has the screen for it, and then sends all of that at once: in a car 48 pictures within 0.11 seconds, 60 and 61
+ * within 0.6. The decoder needed up to a tenth of a second to come to the first one, and the unit's ring, which has room for 450 KB, ran over before that. Whoever writes it does not wait
+ * (see guard() in carplay.c), so all has to be out of there in time: with 24 places here pieces were lost two times of three, and CarPlay was gone for two seconds. */
+#define SLOTS 128
+#endif
 static struct { u8 *p; u32 n, cap, ts; int config; } slot[SLOTS];
 static u32 slot_in, slot_out, slots_full;
 
@@ -87,6 +94,9 @@ void video_push(const u8 *p, u32 n, u32 ts, int config)
 }
 
 int video_room(void) { return SLOTS - (int)(slot_in - slot_out); }
+#ifndef SECOND
+int video_waits(void) { return (int)(slot_in - slot_out); }
+#endif
 
 /* ---- the decoder ---- */
 static struct {

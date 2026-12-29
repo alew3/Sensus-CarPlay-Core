@@ -280,10 +280,11 @@ static int no_map_for(u32 who, int from_now_on)        /* 0: there is nothing to
   known_ones(1);
   return dipo_poke(AT(not_for), not_for, sizeof not_for);
 }
-/* It waits to be asked for its screen, as an iPhone does, and no adapter that was seen: so it only says the same of itself as one of those */
+/* It waits to be asked for its screen, as an iPhone does, and no adapter that was seen: so it only says the same of itself as one of those.
+ * `it` is the one that is connected only while the map is on: without that nobody puts our pointers into a new server, and what is there is of the one before (in a car the adapter was forgotten so) */
 void map_iphone(void)
 {
-  if (!there || !it.left_out) return;
+  if (!there || !on || unseen || !dipo_peek(AT(who), &it, sizeof it) || !it.left_out) return;
   LOG("[map] this one waits to be asked for its screen, as an iPhone: it is told of the map from its next connection on");
   it.left_out = 0; told = -1;
   no_map_for(it.who, 0);
@@ -321,14 +322,13 @@ static void step_aside(const char *why)
   if (!slow++) { LOGE("[map] the middle screen falls behind beside it (%s): not drawn any more", why); display_show(0); }
   else { LOGE("[map] and still does (%s): not decoded any more either", why); stop(); over = 1; }
 }
-/* at once: pictures of the middle screen wait for their decoder, which loses them, and with them the stream, when 24 do. Not in its first three
- * seconds, as they wait there until the decoder is open */
+/* at once: pictures of the middle screen wait for their decoder. Not in its first three seconds, as they wait there until the decoder is open */
 static void look_at_middle(u32 now)
 {
   static u32 live_since, full_since;
   if (carplay_live != LIVE_YES) { live_since = full_since = 0; return; }
   if (!live_since) live_since = now | 1;
-  if (!stream || slow > 1 || now - live_since < 3000 || video_room() >= 14) { full_since = 0; return; }
+  if (!stream || slow > 1 || now - live_since < 3000 || video_waits() <= 10) { full_since = 0; return; }
   if (!full_since) full_since = now | 1;
   if ((int)(now - full_since) >= (slow ? 300 : 100)) { full_since = 0; step_aside("its pictures wait"); }
 }
