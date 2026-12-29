@@ -15,6 +15,7 @@ python build.py --fake30
 | `python tests/test_trace.py` | [core/trace.c](../core/trace.c), the `[path]` lines in the log of an IHU 3.0, and whether [tests/path.py](../tests/path.py) can read them |
 | `python tests/test_a9.py` | whether the build notices an instruction that the processor of an IHU 3.0 lacks |
 | `python tests/test_speed.py` | how much the program does for each picture |
+| `python tests/test_memory.py` | memory leaks and memory that is used wrongly, with Valgrind: the map's decoder, the parsers and the log's text. Needs Linux, or Podman or Docker |
 
 They show that the program does the right thing with the stand-ins, not that a car behaves like those.
 
