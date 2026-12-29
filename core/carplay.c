@@ -217,6 +217,7 @@ static u32 our_word;                                   /* what say() said last *
 enum { NO_WORD = 99 };
 static int words_stay;                                 /* 1: a word can still be read in the queue once it is answered. Seen at our own */
 int menu_was_last(void) { return words_stay && !calls->data[0] && calls->data[1] != our_word; }
+static int menu_says_else(u32 noted) { return menu_was_last() && calls->data[1] != noted; }
 /* 1: the menu has just said something that DiPO.exe has not come to yet: the word in the queue is neither ours nor the one that is noted. Only once
  * for each: a word that is still there at the next question has been taken in, or passed over. */
 int unheard(u32 noted)
@@ -900,6 +901,18 @@ static __attribute__((noinline)) void note_early(u32 now)      /* in each round 
   poke_word(is.screen + 0x1C, OWNER_PHONE);
 }
 
+/* Between being asked and taking the screen an iPhone may say once more that the car has it: seen once in a car, within 44 ms after it was asked, where a route had just gone on. That takes back
+ * the note of take(): then its taking the screen is news, the menu switches to the car's own CarPlay page, and this app is ended. So the note is put there again until its stream runs, in each
+ * round of 4 ms. If it is the car itself that takes the screen, the menu has just said something else. */
+static __attribute__((noinline)) void note_on(u32 asked, u32 now)
+{
+  enum { ANSWER_MS = 2000 };                           /* its stream has begun within half a second, each time */
+  static u32 told;
+  if (is.stream || (int)(now - asked) > ANSWER_MS || word(is.screen + 0x1C) != OWNER_CAR || word(build->status) != said || menu_says_else(said)) return;
+  if (told != asked) { told = asked; LOG("[car] once more its word is that the car has the screen, %u ms after it was asked: that stays noted as the phone's", now - asked); }
+  poke_word(is.screen + 0x1C, OWNER_PHONE);
+}
+
 static __attribute__((noinline)) void put_back(void)   /* the app ends: the unit gets its own size. noinline: it is rare */
 {
   int size = carplay_size, late = build->kind->told_late;
@@ -1083,6 +1096,7 @@ IN_RUN int run(const picture_way *way, u32 looked)
       continue;
     }
     if (is.status == SAID_CAMERA || is.status == SAID_CALL) changed = now;      /* half a second after it ends */
+    if (!way->under && phase == OURS && decoded_at == since) note_on(since, now);
     read_ring(way, now);
     if (phase != OURS) continue;
     if (covered) { since = decoded_at = now; decoded = video_pictures; given = count.pictures; continue; }
