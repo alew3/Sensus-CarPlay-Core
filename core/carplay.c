@@ -723,6 +723,16 @@ static int leave_mark(const wchar_t *name)
   return 1;
 }
 int has_mark(const wchar_t *name) { return there(name); }
+u32 noted(const wchar_t *name, u32 v)
+{
+  wchar_t w[300];
+  DWORD n = 0;
+  HANDLE h = CreateFileW(kept(w, name), v ? GENERIC_WRITE : GENERIC_READ, 0, 0, v ? CREATE_ALWAYS : OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
+  if (h == INVALID_HANDLE_VALUE) return 0;
+  int ok = v ? WriteFile(h, &v, 4, &n, 0) : ReadFile(h, &v, 4, &n, 0);
+  CloseHandle(h);
+  return ok && n == 4 ? v : 0;
+}
 void keep_mark(const wchar_t *name, int on) { if (on) leave_mark(name); else no_mark(name); }
 
 /* the map for the driver display: whether it was on, and whether the unit went down with it (map.c) */
@@ -997,7 +1007,7 @@ IN_RUN int run(const picture_way *way, u32 looked)
         u32 t = now - connected;
         if ((int)t < 1000 || (t < 5000 && !word_came())) { turn_to(CONNECTING); carplay_live = LIVE_ASKED; continue; }
         LOG("[car] connected for %u ms; the iPhone's first word has come: %d", t, word_came());
-        if (!way->under && noted_at && (int)(noted_at - connected) < 300 && word_came()) adapter = -1;      /* the screen was open to it all the time */
+        if (!way->under && noted_at && (int)(noted_at - connected) < 300 && word_came()) { adapter = -1; map_iphone(); }      /* the screen was open to it all the time */
       }
       connecting = connected = 0;
       note_ends(ASKED);
