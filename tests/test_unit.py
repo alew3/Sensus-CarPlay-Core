@@ -17,7 +17,7 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-STORIES = ["show", "small", "menu", "jam", "burst", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "newchance", "back", "busy", "leave", "endbusy", "crash", "own", "ownback", "ownrace", "ownend", "ownpage", "ownaway", "ownaside", "owntile", "ownopen", "ownstale", "ownlast", "ownturn", "ownkept", "ringlater", "faster", "clock", "swipes", "broken", "early", "again", "logs", "longlogs", "stickslow", "stickpulled", "stickfails", "stickfull", "longline", "gonelate", "leftalone", "healed", "tile", "smalltile", "rival", "connecting", "eager", "eagerlate", "eagerbusy", "eagerleft", "eagerown", "eagerfirst", "eageragain", "eagerthere", "eageraway", "secondword", "iphoneleaves", "popup", "eagertile", "eageropen", "keeps", "keepsold", "keepsnew", "keepsown", "keepsloan", "keepsloans", "keepsaway", "keepsmore", "keepsend", "keepsphone", "comesback", "wrongplaces", "show_new", "menu_new", "leave_new", "tile_new", "other_new", "connecting_new", "wrongplaces_new",
+STORIES = ["carfiles", "carfiles2", "pinch", "pinchends", "pinchbeside", "pinchlooks", "pinchdown", "pinchnext", "pinchkept", "show", "small", "menu", "jam", "burst", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "newchance", "back", "busy", "leave", "endbusy", "crash", "own", "ownback", "ownrace", "ownend", "ownpage", "ownaway", "ownaside", "owntile", "ownopen", "ownstale", "ownlast", "ownturn", "ownkept", "ringlater", "faster", "clock", "swipes", "broken", "early", "again", "logs", "longlogs", "stickslow", "stickpulled", "stickfails", "stickfull", "longline", "gonelate", "leftalone", "healed", "tile", "smalltile", "rival", "connecting", "eager", "eagerlate", "eagerbusy", "eagerleft", "eagerown", "eagerfirst", "eageragain", "eagerthere", "eageraway", "secondword", "iphoneleaves", "popup", "eagertile", "eageropen", "keeps", "keepsold", "keepsnew", "keepsown", "keepsloan", "keepsloans", "keepsaway", "keepsmore", "keepsend", "keepsphone", "comesback", "wrongplaces", "show_new", "menu_new", "leave_new", "tile_new", "other_new", "connecting_new", "wrongplaces_new",
            "map", "mapchip", "maphandles", "mapkeys", "mapslow", "mapother", "map_new", "mapagain", "mapdown", "mapmixed", "mapbehind", "mapaside", "mapforgets", "mapasks", "mapsame", "mapvaries", "mapkill", "mapleft", "maptries", "mapback", "mapwrong", "mapdeaf", "maptaken", "mapstale", "maporder", "mapleaves", "mapcut", "mapcomes", "mapolder", "mapend", "share", "shareknown", "shareother", "sharedown", "sharetwice", "early4", "direct", "directother", "directfew", "directstart", "sorting", "copying", "copydirect", "reverse", "reverse_call", "reverse_dark", "reverse_short", "reverse_end", "reverse_none", "reverse_new", "lateword", "replug", "nextphone", "sametime", "lateend", "twice", "twice_word", "queuelock"]
 STORIES += [s + "_30" for s in ("plane", "small", "menu", "jam", "playerless", "lateend", "silent", "nothing", "gone", "stale", "other", "wrongplaces", "closed", "refused", "newchance", "back", "busy", "leave", "crash", "endbusy", "own", "ownpage", "ownaway", "ownaside", "owntile", "ownopen", "ownstale", "ownlast", "ownturn", "ownkept", "ringlater", "faster", "clock", "swipes", "broken", "early", "again", "logs", "longlogs", "stickslow", "stickpulled", "stickfails", "stickfull", "longline", "gonelate", "leftalone", "healed",
                                 "rival", "connecting", "comesback", "nextphone", "away", "strange", "handed", "nolist", "toolate", "slow", "race", "race2", "covered", "coveredlong", "camerastream", "camerarace", "cameratwice", "camerafirst", "reverse", "reverse_call", "reverse_short", "reverse_end", "reverse_late", "reverse_twice", "reverse_left", "reverse_cross", "reverse_pending", "owner2", "reverse_gap", "reverse_jam", "reverse_popup", "camerahomesees", "camerahome", "camerahomeback", "camerahomecall", "camerahomeend", "camerahomeother", "camerahomeunplug", "saysno", "notjoined", "nokey", "opening", "twice", "notmade", "queuelock",
@@ -205,7 +205,7 @@ layout = (0, 0, 0, 0, 0, 0, 0)
 running, free_mb = ["nk.exe", "QtArbiter.exe", "DiPO.exe", EXE], 2000
 owned = []                                                                   # names that other programs have
 SHARED_LOGS = "\\HDD3\\homebrew\\logs\\" + EXE[:-4]                         # ihu/applog.h
-MAY_WRITE = re.compile(re.escape(HOME) + r"data|^\\UH\d\\CarPlay-logs\\(view-\d+|shared-[\d-]+)\.log$|^\\HDD3\\homebrew(\\logs(\\%s(\\view(\.\d)?\.log)?)?)?$" % EXE[:-4], re.I)
+MAY_WRITE = re.compile(re.escape(HOME) + r"data|^\\UH\d\\CarPlay-logs\\(view-\d+|shared-[\d-]+)\.log$|^\\UH\d\\CarPlay-logs\\car(\\(DipoClient\.dll|DiPO\.exe|IPILib\.dll)(\.mem|\.part)?)?$|^\\HDD3\\homebrew(\\logs(\\%s(\\view(\.\d)?\.log)?)?)?$" % EXE[:-4], re.I)
 
 
 class Share:
@@ -326,6 +326,7 @@ def on_call(_uc, at, _size, _):
         uc.mem_write(arg(0), bytes(uc.mem_read(arg(1), arg(2))))
         return Copy.row(arg(1)) if STORY in ("copying", "copydirect") and arg(2) == 748 and not in_call else None
     elif n == "Sleep": return pause("Sleep", now + max(1, arg(0)))
+    elif n == "IsBadReadPtr": r = int(not Data.can_read(arg(0), arg(1)))
     elif n == "CreateEventW": r = handle("event " + (wstr(arg(3)) if arg(3) else "")); events[r] = bool(arg(2))
     elif n == "CreateMutexW": r = handle("mutex " + (wstr(arg(2)) if arg(2) else "")); last_error = 183 if arg(2) and wstr(arg(2)) in owned else 0
     elif n == "ReleaseMutex": held.remove(files[arg(0)]); r = 1
@@ -422,7 +423,7 @@ def on_call(_uc, at, _size, _):
     elif n == "ReadProcessMemory":
         a, size = arg(1), arg(3)
         assert files[arg(0)] == "DiPO.exe"
-        if Car.lives and Dim.LIB <= a and a + size <= Dim.END: uc.mem_write(arg(2), bytes(uc.mem_read(a, size))); w32(arg(4), size); r = 1
+        if Car.lives and Dim.LIB <= a and a + size <= Dim.END: uc.mem_write(arg(2), bytes(uc.mem_read(a, size)).replace(*Dim.seen_as()[::-1])); w32(arg(4), size); r = 1
         elif Car.lives and Car.LOW <= a and a + size <= Car.HIGH:
             if Car.pending and a == Car.INPUT + 0x38 and Car.get(a) == 1:       # the menu says "camera", and DiPO.exe has not come to it yet. It never does if the app's call takes its place
                 Car.pending = False; w32(Car.QUEUE + 20, 0, 0); soon_done.append((now + 60, lambda: Car.said(0) if (u32(Car.QUEUE + 20), u32(Car.QUEUE + 24)) == (0, 0) else Car.wiped.append(now)))
@@ -431,7 +432,7 @@ def on_call(_uc, at, _size, _):
         a, size = arg(1), arg(3); assert files[arg(0)] == "DiPO.exe"
         if a >= Dim.LIB:
             assert Dim.may_write(a, size), "it writes to %x, %d bytes" % (a, size)
-            uc.mem_write(a, bytes(uc.mem_read(arg(2), size))); w32(arg(4), size); uc.reg_write(R[0], 1); return
+            uc.mem_write(a, bytes(uc.mem_read(arg(2), size)).replace(*Dim.seen_as())); w32(arg(4), size); uc.reg_write(R[0], 1); return
         assert not OLD or a != Car.INPUT + 0x40, "nobody has read what that place is on a 3.0"
         assert a >= Car.CLIENT or (a, size) in ((Car.STATUS, 4), (Car.ASK_KIND, 4), (Car.ASK, 1), (Car.ASK_NOT, 1)) or OLD and (a, size) in ((Car.KEY, 4), (Car.SESSION, 4)), "it writes to %x, %d bytes" % (a, size)
         assert not any(at <= a < at + 0x400 for at in (Car.STOP, Car.START)), "it writes into the library's code: %x" % a
@@ -707,6 +708,7 @@ class Car:
         """DiPO.exe's one thread for calls and events (UI_FunctionDBServer::DoAction, NEventHandler::EventWaitLoop). After a call it waits for the
         caller's second signal, without a limit, and does nothing else"""
         c, q = Car, Car.QUEUE
+        if Dim.begun: w32(Dim.MIRROR, c.get(c.SESSION))
         if now < c.busy or c.locked or not c.answers: return
         if c.waits:
             if not c.signalled: return
@@ -881,6 +883,35 @@ class Car:
         c.put(t + 0x10C, c.get(t + 0x108))
 
 
+class Data:
+    """a data object of the library's as it lies in memory. How one looks in a car is not known, so several are tried: the word that says its kind, the one that counts its references
+    and in what steps, the one that leads to the bytes (below 0: they begin there, in the object itself), and those that say how many they are"""
+    LOOKS = {"plain": (0, 1, 1, 2, (3,)), "packed": (0, 1, 0x10000, 5, (2, 3)), "in front": (0, -2, 1, 1, (2,)), "in itself": (0, 1, 1, -3, (2,)), "no way": (0, 1, 1, None, (3,)), "no count": (0, None, 1, 2, (3,))}
+    look, KIND, at, counts = "plain", 0x0DA7A0F0, 0x3C0000, {}
+
+    def can_read(a, n):
+        try: uc.mem_read(a, n); return True
+        except UcError: return False
+    def has(h): return 0x3C0000 <= h < 0x3F0000 or Dim.ROOM <= h < Dim.END      # the library's, and what inside.c has made after one
+    def make(b):
+        kind, count, step, to, long = Data.LOOKS[Data.look]; h = Data.at + 0x20; Data.at += 0x200; Data.counts[h] = 1
+        w32(h - 16, *[0xF00D0000 + i for i in range(16)]); w32(h + 4 * kind, Data.KIND)
+        if count is not None: w32(h + 4 * count, step + (0x780 if step > 1 else 0))
+        for i in long: w32(h + 4 * i, len(b))
+        if to is None: w32(h + 8, h + 0x80 ^ 0xFFFFFFFF)
+        elif to > 0: w32(h + 4 * to, h + 0x80)
+        uc.mem_write(h + 4 * -to if to and to < 0 else h + 0x80, b); return h
+    def read(h):
+        """as the library reads one"""
+        kind, _, _, to, long = Data.LOOKS[Data.look]; assert u32(h + 4 * kind) == Data.KIND, "that is no data object: %x" % u32(h + 4 * kind)
+        n = u32(h + 4 * long[0]); assert all(u32(h + 4 * i) == n for i in long)
+        return bytes(uc.mem_read((u32(h + 8) ^ 0xFFFFFFFF) if to is None else u32(h + 4 * to) if to > 0 else h - 4 * to, n))
+    def keep(h, n):
+        _, count, step, _, _ = Data.LOOKS[Data.look]
+        if count is None: Data.counts[h] = Data.counts.get(h, 99) + n; assert Data.counts[h] >= 0; return
+        v = u32(h + 4 * count) + step * n; w32(h + 4 * count, v); assert v // step > (1 if h >= Dim.ROOM else -1), "the library would give back what is not its own"
+
+
 class Dim:
     """DipoClient.dll as inside.c uses it, the iPhone's second stream, and the unit's display chip"""
     LIB, ROOM, END = 0x300000, 0x400000, 0x800000
@@ -890,12 +921,12 @@ class Dim:
     things, count, sent, commands, streams = {}, 0, [], [], []                # sent: what the stream has for its reader
     given, alive, waits, taken, room_at, closed = 0, False, False, 0, ROOM, False
     DU, CAR, PIECE = 0xFEB00000, (0x80100000, 0x80400000), 0x90000000
-    led, pieces, order = [], 0, 0
+    led, pieces, order, begun = [], 0, 0, False
 
     def may_write(a, size): return a >= Dim.ROOM or (a, size) in ((Dim.SERVER + 0x1C, 4), (Dim.SERVER + 0x24, 4))
     def begin():
         d = Dim
-        uc.mem_map(d.LIB, d.END - d.LIB); uc.mem_map(d.DU, 0x70000); uc.mem_map(0xE6150000, 0x1000); uc.mem_map(0x80000000, 0x1000000); uc.mem_map(d.PIECE, 0x1000000)
+        d.begun = True; uc.mem_map(d.LIB, d.END - d.LIB); uc.mem_map(d.DU, 0x70000); uc.mem_map(0xE6150000, 0x1000); uc.mem_map(0x80000000, 0x1000000); uc.mem_map(d.PIECE, 0x1000000)
         source = open(os.path.join(ROOT, "core", "map.c")).read(); code = re.search(r"CODE\[\] = \{(.*?)\n\};", source, re.S).group(1)
         places_, total = [(int(a, 16), int(n)) for a, n in re.findall(r"\{ (0x\w+), (\d+) \}", code)], 0x811C9DC5
         inside_ = open(os.path.join(ROOT, "core", "inside.c")).read()
@@ -919,10 +950,32 @@ class Dim:
         """the library sets up a server for the next iPhone"""
         d = Dim; w32(d.LIB + 0xA2838, d.CLIENT); w32(d.CLIENT, d.SERVER); w32(d.SERVER + 0x1C, d.LIB + 0x74540, 0, d.LIB + 0x7956C)
 
-    # the library's things: dictionaries, lists and words, counted as the library counts them
-    def new(v): Dim.count += 1; h = 0x7A000000 + 16 * Dim.count; Dim.things[h] = [v, 1]; return h
+    # the library's things: dictionaries, lists and words, counted as the library counts them: [what it is, references, what it has of others]
+    def new(v):
+        if isinstance(v, bytes): return Data.make(v)
+        Dim.count += 1; h = 0x7A000000 + 16 * Dim.count; Dim.things[h] = [v, 1, {}]; return h
+    def keep(h, n):
+        if Data.has(h): return Data.keep(h, n)
+        if h not in Dim.things: return                       # one of the library's own words
+        t = Dim.things[h]; assert t[1] > 0, "%s after it was given back: %s" % ("used" if n > 0 else "released", t); t[1] += n
+        if n < 0 and not t[1]: [Dim.keep(x, -1) for x in t[2].values()]
+    def has(h, k):
+        """what a dictionary or a list has there, as the library's object, which it goes on to keep"""
+        v, _, kept = Dim.things[h]
+        if k not in kept: kept[k] = Dim.new(v[k])
+        return kept[k]
+    def put(h, k, x):
+        t = Dim.things[h]; Dim.keep(x, 1); old = t[2].pop(k, 0); old and Dim.keep(old, -1); t[2][k] = x
+        if isinstance(t[0], list): t[0].append(Dim.value(x))
+        else: t[0][k] = Dim.value(x)
+    KINDS, says_only = {dict: 2, list: 3, bytes: 5, str: 7, int: 9}, False      # says_only: whether there is one, and not which
+    MIRROR = LIB + 0xBFFF0                                                    # where DiPO.exe keeps how far the connection is, the app's own program lies here
+    def seen_as(): return struct.pack("<I", Car.SESSION), struct.pack("<I", Dim.MIRROR)
     def key(h): return Dim.WORD.get(h - Dim.LIB) or Dim.things[h][0]
-    def value(h): return Dim.things[h][0] if h in Dim.things else Dim.WORD[h - Dim.LIB]
+    def value(h):
+        if Data.has(h): return Data.read(h)
+        if h in Dim.things: assert Dim.things[h][1] > 0, "used after it was given back: %s" % Dim.things[h]
+        return Dim.things[h][0] if h in Dim.things else Dim.WORD[h - Dim.LIB]
     def library(_uc, at, _size, _):
         d, n = Dim, Dim.names.get(at - Dim.LIB)
         if not n: return
@@ -931,19 +984,18 @@ class Dim:
         if n == "DICT_NEW": r = d.new({})
         elif n == "LIST_NEW": r = d.new([])
         elif n == "TEXT_NEW": assert a[2] == 0x08000100; r = d.new(cstr(a[1]))
-        elif n == "RELEASE":
-            th[a[0]][1] -= 1; assert th[a[0]][1] >= 0, "released once too often: %s" % th[a[0]]
-        elif n == "DICT_SET": th[a[0]][0][d.key(a[1])] = d.value(a[2]); r = 0
+        elif n == "RELEASE": d.keep(a[0], -1)
+        elif n == "DICT_SET": d.put(a[0], d.key(a[1]), a[2])
         elif n == "DICT_SET_NUMBER": th[a[0]][0][d.key(a[1])] = a[2] | a[3] << 32
-        elif n == "DICT_GET": r = 1 if d.key(a[1]) in th[a[0]][0] else 0
+        elif n == "DICT_GET": r = 0 if d.key(a[1]) not in th[a[0]][0] else 1 if d.says_only else d.has(a[0], d.key(a[1]))
         elif n == "DICT_NUMBER":
             v = th[a[0]][0].get(d.key(a[1]))
             if isinstance(v, str): v = re.match(r"\d+", v); v = v and int(v.group())      # it reads the digits that a word begins with
             error(a[2], 0 if v is not None else 5); uc.reg_write(R[1], (v or 0) >> 32); r = (v or 0) & 0xFFFFFFFF
         elif n in ("DICT_TYPED", "LIST_TYPED"):
-            v = th[a[0]][0].get(d.key(a[1])) if n[0] == "D" else th[a[0]][0][a[1]]
-            error(a[3], 0 if v is not None else 5); r = d.new(v) if v is not None else 0
-        elif n == "LIST_ADD": th[a[0]][0].append(d.value(a[1]))
+            v, k = th[a[0]][0], d.key(a[1]) if n[0] == "D" else a[1]; there = (k in v if n[0] == "D" else k < len(v)) and d.KINDS[type(v[k])] == a[2]
+            error(a[3], 0 if there else 5); r = d.has(a[0], k) if there else 0
+        elif n == "LIST_ADD": d.put(a[0], len(th[a[0]][0]), a[1])
         elif n == "LIST_COUNT": r = len(th[a[0]][0])
         elif n == "ADD_STREAM": th[a[0]][0].setdefault("streams", []).append(d.value(a[1]))
         elif n == "LISTEN": w32(a[4], 7011); w32(a[6], 0x5001); d.alive = d.closed = False
@@ -953,11 +1005,15 @@ class Dim:
         elif n == "CHACHA_ALSO": assert a[2] == 128
         elif n in ("CHACHA_RUN", "AES_RUN"): uc.mem_write(a[3], bytes(x ^ 0x5A for x in uc.mem_read(a[1], a[2]))); r = a[2] if n[0] == "C" else 0
         elif n == "CHACHA_END": error(a[3], 0 if bytes(uc.mem_read(a[2], 16)) == b"S" * 16 else 9)
-        elif n == "SEND_COMMAND": d.commands.append(dict(th[a[1]][0])); d.asked(d.commands[-1])
+        elif n == "SEND_COMMAND":
+            d.commands.append(dict(th[a[1]][0])); d.asked(d.commands[-1])
+            if d.commands[-1]["type"] == "hidSendReport": assert a[0] == d.SESSION and Car.phone(), "a report to nobody"; d.reports.append((now, d.commands.pop())); r = d.refuses
         elif n in ("COPY", "SETUP", "SESSION"): d.went_on.append((n, a[:3]))
-        elif n in ("LIST_TYPE", "DICT_TYPE", "AES_BEGIN", "AES_END"): pass
+        elif n in ("LIST_TYPE", "DICT_TYPE"): r = d.KINDS[list if n[0] == "L" else dict]
+        elif n in ("AES_BEGIN", "AES_END"): pass
         else: raise AssertionError(n)
         uc.reg_write(R[0], r & 0xFFFFFFFF)
+    more, reports, refuses = dict, [], 0                 # more(): what else the car says in /info; reports: what an iPhone was sent of fingers, and when; refuses: what sending one gives
     went_on, strayed, answers = [], [], "map"            # what an iPhone does when it is asked for a whole picture: "map", "middle", "nothing"
     def asked(c):
         """as iOS has it: the screen is read from params, and is the middle one without that"""
@@ -984,10 +1040,10 @@ class Dim:
 
     def info():
         """/info: gives what the iPhone is told"""
-        d = Dim; answer = d.new({"displays": [{"uuid": "the middle screen"}]}); d.went_on.clear()
+        d = Dim; answer = d.new(dict({"displays": [{"uuid": "the middle screen"}]}, **d.more())); d.went_on.clear()
         d.enter(u32(d.SERVER + 0x1C), (1, d.LIB + 0x7F410, 3, 4), {0x58 + 4: answer, 0x58 + 32: d.LIB + 0x7594})
         assert d.went_on == [("COPY", [1, d.LIB + 0x7F410, 3])], "the library's own does not go on as it was: %s" % d.went_on
-        return d.things[answer][0]
+        d.keep(answer, -1); return d.things[answer][0]      # sent, and given back
     def setup(request):
         d = Dim; answer = d.new({}); q = d.new(request); d.went_on.clear()
         d.enter(u32(d.SESSION + 0x48), (d.SESSION, 2, 3), {0x8C + 32: d.LIB + 0x8080, 0x8C + 36 + 16: answer}, r9=q)
@@ -3439,6 +3495,158 @@ def camerahomeunplug():
     check("the iPhone is unplugged meanwhile: the next one opens as ever", until(lambda: props["live"] == 2, 9000), props)
 
 
+KNOB = bytes.fromhex("050C0901A1010509190129031500250195037501810295057501" "8103C0")      # both made up: some keys, and a touch screen for one finger
+ONE = bytes.fromhex("050D0904A1010922A102093315002501750195018102750795018101050109301500" "26EC02751095018102093126E0018102C0C0")
+def the_cars():
+    return {"hidDevices": [{"uuid": "the keys", "name": "keys", "displayUUID": "the middle screen", "hidProductID": 1, "hidVendorID": 2, "hidDescriptor": KNOB},
+                           {"uuid": "the touch screen", "name": "a screen", "displayUUID": "the middle screen", "hidProductID": 3, "hidVendorID": 2, "hidCountryCode": 0, "hidDescriptor": ONE}]}
+
+
+def hid(d):
+    """reads a description as the HID standard has it: how many bits a report has, and its fields (which finger, usage, first bit, bits, lowest, highest)"""
+    fields, usages, stack, now_, bit, i, fingers = [], [], [], {}, 0, 0, 0
+    while i < len(d):
+        n = (0, 1, 2, 4)[d[i] & 3]; kind, v = d[i] & 0xFC, int.from_bytes(d[i + 1:i + 1 + n], "little"); i += 1 + n
+        if kind == 8: usages.append(now_[4] << 16 | v)
+        elif kind == 0xA0: fingers += usages[-1] == 0xD0022; stack.append(usages[-1]); usages = []
+        elif kind == 0xC0: stack.pop()
+        elif kind == 0x80:
+            fields += [] if v & 1 else [(fingers - 1, usages[k], bit + k * now_[0x74], now_[0x74], now_[0x14], now_[0x24]) for k in range(now_[0x94])]
+            bit += now_[0x74] * now_[0x94]; usages = []
+        else: assert kind in (4, 0x14, 0x24, 0x74, 0x94), hex(kind); now_[kind] = v
+    assert not stack and i == len(d); return bit, fields
+
+
+def on_glass(d, report):
+    """what an iPhone makes of a report by that description: for each finger its number, whether it touches, x and y"""
+    bits, fields = hid(d); assert bits == 8 * len(report); all_ = int.from_bytes(report, "little"); said = [{} for _ in range(2)]
+    for finger, usage, at, n, low, high in fields: v = all_ >> at & (1 << n) - 1; assert low <= v <= high; said[finger][usage] = v
+    return [tuple(x[u] for u in (0xD0038, 0xD0033, 0x10030, 0x10031)) for x in said]
+
+
+def screens(): return [x for x in Dim.told["hidDevices"] if x["hidDescriptor"][:4] == ONE[:4]]
+def sent(n=0): return [on_glass(screens()[0]["hidDescriptor"], r["hidReport"]) for _, r in Dim.reports[n:]]
+def both(x=300, y=400, told=True):
+    """a tap, as an iPhone that knows of two fingers gets it: from the app and not from DiPO.exe"""
+    n = len(Dim.reports); Car.touches.clear(); Car.fingers.clear(); Car.touch(1, (x, y), (x, y)); advance(3)
+    if told: press(3, 1)
+    advance(700); x, y = x - 10, y - 56
+    return [(a, b[:2]) for a, b in sent(n)] == [((0, 1, x, y), (1, 0)), ((0, 0, x, y), (1, 0))] and not Car.touches and not Car.fingers      # the other one is up, wherever it was last
+
+
+def two_on(way, **more):
+    """two fingers are asked for, the map is on, and an iPhone connects"""
+    Dim.begin(); start(); place(4); advance(300); Dim.server(); advance(500); Dim.more = the_cars
+    press(6, way); advance(300); check("two fingers need the map on the driver display, and that is said", now_is("two", "twoWay") == (-3, way), props)
+    press(4, 60); advance(600); check("they wait for the iPhone", now_is("two") == (1,), props)
+    Dim.connect(pictures=20, **more); Car.connect(); again_on.since = now; advance(1200); live(); check("the iPhone was told of them, and the map is there too", now_is("two") == (3,) and until(lambda: props["dim"] == 5, 3000), (props, the_log()[-1500:]))
+    check("the code that was put there never left its own memory and the library's", not Dim.strayed, Dim.strayed[:5]); advance(250)      # until then nobody has looked at the touches, as with one finger
+
+
+def again_on(**more):
+    """unplugged, and the next one. A map with which nobody stays connected for 20 seconds is turned off: that time is skipped here, not run through"""
+    global now
+    now = max(now, again_on.since + 20600); advance(300); Dim.alive = False; Car.unplug(); advance(1000); Dim.server(); advance(200); Dim.connect(pictures=20, **more); Car.connect(); again_on.since = now; advance(1200); page_asks(); until(lambda: props["live"] == 2 and props["dim"] == 5, 8000); advance(250)
+def as_ever(): return Dim.told["hidDevices"] == the_cars()["hidDevices"] and tap() and not Dim.reports[as_ever.n:]
+
+
+def pinch():
+    """a map is zoomed with two fingers. Each report has the place of both"""
+    two_on(1); cars, said = the_cars()["hidDevices"], Dim.told["hidDevices"]
+    check("the list of the car's devices is as it was, but for what its touch screen sends", [{k: v for k, v in x.items() if x is not said[1] or k != "hidDescriptor"} for x in said] == [cars[0], {k: v for k, v in cars[1].items() if k != "hidDescriptor"}], said)
+    bits, fields = hid(said[1]["hidDescriptor"])
+    check("that is now two fingers, each with its number, whether it touches, and where", bits == 96 and [(f, u, hi) for f, u, _, _, _, hi in fields] == [(f, u, hi) for f in (0, 1) for u, hi in ((0xD0038, 1), (0xD0033, 1), (0x10030, 748), (0x10031, 856))], fields)
+    check("a tap arrives, by the app and not by DiPO.exe", both(), (sent(), Car.touches, Car.fingers))
+    check("one that the page is not told of does not: it may be the unit's own", not both(told=False) and len(Dim.reports) == 2, sent(2))
+    n, then = len(Dim.reports), now; Car.touch(1, *[(350 - 6 * i, 500) for i in range(40)]); Car.touch(2, *[(400 + 6 * i, 600) for i in range(40)]); advance(1000); r = sent(n)
+    check("two fingers that part: first the one that came first, then both", r[0] == [(0, 1, 340, 444), (1, 0, 0, 0)] and r[1] == [(0, 1, 340, 444), (1, 1, 390, 544)], r[:3])
+    apart = [b[2] - a[2] for a, b in r[1:]]
+    check("they part all the way, without a jump back, and both go up where they were last", apart == sorted(apart) and apart[0] == 50 and apart[-1] == 50 + 12 * 38 and r[-1] == [(0, 0, 340 - 6 * 38, 444), (1, 0, 390 + 6 * 38, 544)], (apart, r[-1]))
+    check("between the first and the last both touch in each", all(a[1] and b[1] for a, b in r[1:-2]) and len(r) >= 36, (len(r), r))
+    check("and all that at once: the last one is there %d ms after they have gone" % (Dim.reports[-1][0] - then - 390), Dim.reports[-1][0] - then - 390 < 35, Dim.reports[-1][0] - then)
+    check("DiPO.exe has sent none of it, and the page says that two were there", not Car.touches and not Car.fingers and now_is("two") == (4,), (Car.touches, props))
+    check("all by the car's own touch screen", {x["uuid"] for _, x in Dim.reports} == {"the touch screen"}, Dim.reports[-1])
+
+
+def pinchends():
+    """whatever ends it, no finger stays down on the iPhone, and nothing is sent to one that is gone"""
+    two_on(1); far = [(200 + 8 * i, 300) for i in range(60)], [(500, 800 - 6 * i) for i in range(60)]
+    def begin(): n = len(Dim.reports); Car.touch(1, *far[0]); Car.touch(2, *far[1]); advance(300); r = sent(n); check("both are down", r and r[-1][0][1] and r[-1][1][1], r[-2:]); return len(Dim.reports)
+    n = begin(); place(3); advance(400); r = sent(n); check("the home screen comes: both go up, once", [(a[1], b[1]) for a, b in r][-1] == (0, 0) and [(a[1], b[1]) for a, b in r].count((0, 0)) == 1, r[-3:])
+    n = len(Dim.reports); advance(2500); check("and in the tile nothing is sent", len(Dim.reports) == n)
+    place(4); advance(1500); check("in full view a tap arrives", both(), sent(n))
+    begin(); Dim.alive = False; Car.unplug(); n = len(Dim.reports); advance(3000); check("unplugged with both down: nothing more is sent", len(Dim.reports) == n)      # one that is sent then ends the story
+    again_on(); check("the next one knows of two too, and a tap arrives, with nothing of before", now_is("two") == (3,) and both(), (props, sent(n)))
+    Dim.refuses = 7; begin(); advance(5500); check("an iPhone that takes none: that is in the log", re.search(r"\[two\] sent \d+, left out \d+; errors \d+, the last one 7", the_log()), the_log()[-600:]); Dim.refuses = 0
+    press(6, 0); advance(300); check("turned off: this iPhone still knows of two, and is served", now_is("two", "twoWay") == (0, 0) and both(), props)
+    as_ever.n = len(Dim.reports); again_on(); check("from the next connection on it is as ever: DiPO.exe sends for one finger", as_ever(), (Dim.told, Car.touches))
+    press(6, 1); advance(300); check("turned on again: it has to be connected again", now_is("two") == (2,) and tap(), (props, Car.touches))
+    again_on(); check("and then has two", now_is("two") == (3,) and both(), props)
+    goes(); said = Dim.info()["hidDevices"]; check("the app has ended: whoever asks the same server now is told of the car's touch screen", said == the_cars()["hidDevices"], said)
+
+
+def pinchbeside():
+    """the other way: a touch screen for two fingers beside the car's own"""
+    two_on(2); cars, said = the_cars()["hidDevices"], Dim.told["hidDevices"]
+    check("the car's own are named as they are, and one more", [x for x in said if x["uuid"] != "5056b900"] == cars and [x["uuid"] for x in said] == ["the keys", "5056b900", "the touch screen"], said)
+    new = said[1]; check("it says the same as the car's, but for two fingers", {k: v for k, v in new.items() if k not in ("uuid", "hidDescriptor")} == {k: v for k, v in cars[1].items() if k not in ("uuid", "hidDescriptor")} and hid(new["hidDescriptor"])[0] == 96, new)
+    check("a tap arrives", both(), sent()); Car.touch(1, *[(350 - 6 * i, 500) for i in range(40)]); Car.touch(2, *[(400 + 6 * i, 600) for i in range(40)]); advance(1000); r = sent(2)
+    check("and two fingers do, by its own number", r[1] == [(0, 1, 340, 444), (1, 1, 390, 544)] and r[-1] == [(0, 0, 340 - 6 * 38, 444), (1, 0, 390 + 6 * 38, 544)] and {x["uuid"] for _, x in Dim.reports} == {"5056b900"}, r)
+    goes(by_force=True); advance(16000); said = Dim.info()["hidDevices"]; check("the app was ended by force: whoever asks 16 seconds later is told what the car says", said == cars, said)
+
+
+def pinchlooks():
+    """how the library keeps such a description is not known: whatever is not as expected, the iPhone is told what the car says, and one finger works as before"""
+    two_on(1); check("as expected", both(), sent())
+    for look, says_only, ok, words in (("packed", False, 1, "it is told"), ("in front", False, 1, "it is told"), ("in itself", False, 1, "it is told"), ("plain", True, 1, "it is told"), ("no way", False, 0, "no touch screen was found"), ("no count", False, 0, "how references are counted was not found")):
+        Data.look, Dim.says_only = look, says_only; as_ever.n = len(Dim.reports); again_on(); check("%s%s: %s" % (look, ", only whether there is one" * says_only, "two fingers" if ok else "as ever"), both() and now_is("two") == (3,) if ok else as_ever() and now_is("two") == (-1,), (props, sent(as_ever.n), Car.touches, the_log()[-900:]))
+        check("and that is in the log", words in the_log().split("[two] way")[-1], the_log().split("[two] way")[-1][:300])
+    Data.look = "plain"; Dim.more = dict; again_on(); Dim.told["hidDevices"] = the_cars()["hidDevices"]; check("a car that names no devices: as ever", as_ever() and "the car names no list of devices" in the_log(), Car.touches)
+    Dim.more = lambda: {"hidDevices": the_cars()["hidDevices"][:1] * 9}; again_on(); check("nor one with many, and none that is a touch screen", now_is("two") == (-1,) and tap(), props)
+
+
+def carfiles():
+    """the car's own programs go to a stick with the folder for logs, once, and only while two fingers are tried"""
+    to = lambda name="": real("\\UH1\\CarPlay-logs\\car" + (name and "\\" + name)); has = lambda: sorted(os.listdir(to())) if os.path.isdir(to()) else None
+    own = {"DipoClient.dll": os.urandom(700001), "DiPO.exe": os.urandom(16384 * 3), "IPILib.dll": os.urandom(5)}; os.makedirs(real("\\SD2\\APL"), exist_ok=True)
+    for name, b in own.items(): put("\\SD2\\APL\\" + name, b)
+    start(); place(4); os.makedirs(real("\\UH1\\CarPlay-logs")); advance(21000); check("not unless two fingers are asked for", has() is None and now_is("files") == (0,), has())
+    os.rename(real("\\UH1\\CarPlay-logs"), real("\\UH1\\else")); press(6, 1); advance(21000); check("nor to a stick without the folder", not os.path.exists(to()) and now_is("files") == (0,))
+    os.rename(real("\\UH1\\else"), real("\\UH1\\CarPlay-logs")); Stick.dead = True; advance(21000); check("one that takes nothing, as with an iPhone beside it: said on the page, and nothing half is left", now_is("files") == (0,) and not has(), has())
+    Stick.dead = False; Stick.takes = 5; advance(21000); check("then it does: all three are there, whole", now_is("files") == (1,) and has() == sorted(own) and all(open(to(n), "rb").read() == b for n, b in own.items()), has())
+    n = the_log().count("[files]"); Stick.wrote.clear(); advance(21000); check("once", the_log().count("[files]") == n and not [x for x in Stick.wrote if x[:4] != "view"], Stick.wrote)
+    put("\\UH1\\CarPlay-logs\\car\\DiPO.exe", b"half"); advance(21000); check("one that is not whole is made anew", open(to("DiPO.exe"), "rb").read() == own["DiPO.exe"])
+
+
+def carfiles2():
+    """if they cannot be read, what is loaded of them is taken; and they are looked for in another part of the unit's memory too"""
+    Dim.begin(); start(); place(4); Dim.server(); os.makedirs(real("\\UH1\\CarPlay-logs")); press(6, 1); advance(21000); d = real("\\UH1\\CarPlay-logs\\car")
+    check("what is loaded", sorted(os.listdir(d)) == ["DiPO.exe.mem", "DipoClient.dll.mem"] and now_is("files") == (1,), os.listdir(d))
+    got = open(os.path.join(d, "DipoClient.dll.mem"), "rb").read(); check("the library's whole code", len(got) == 0xC0000 and got[0x74540:0x74E30] == bytes(uc.mem_read(Dim.LIB + 0x74540, 0x74E30 - 0x74540)) != bytes(0x8F0))
+    got = open(os.path.join(d, "DiPO.exe.mem"), "rb").read(); check("and DiPO.exe's", len(got) == 0xD0000 and got[0x28000 - 4:0x28000] == bytes(Car.mem[0x38000 - 4:0x38000]) != bytes(4))
+    os.makedirs(real("\\HDD5\\APL")); put("\\HDD5\\APL\\DipoClient.dll", b"D" * 40000); advance(21000); check("the file itself, once it is found", os.path.getsize(os.path.join(d, "DipoClient.dll")) == 40000, os.listdir(d))
+
+
+def pinchdown():
+    """DiPO.exe goes down with it: it is turned off by itself, and the unit is as before"""
+    two_on(1); check("that it is tried is noted", os.path.exists(real(HOME + "data\\two-try")) and os.path.exists(real(HOME + "data\\two")))
+    Car.lives = False; running.remove("DiPO.exe"); Dim.alive = False; Car.stop(); advance(4000)
+    check("turned off, said, and forgotten", now_is("two", "twoWay") == (-2, 0) and not [f for f in os.listdir(real(HOME + "data")) if f.startswith("two")], (props, os.listdir(real(HOME + "data"))))
+
+
+def pinchnext():
+    """the whole unit went down with it: found at the next start. An orderly end, or a picture for some seconds, leaves nothing"""
+    put(HOME + "data\\two", b"\1\0\0\0"); put(HOME + "data\\two-try"); start(); place(4); advance(1000)
+    check("it is off, and why is said", now_is("two", "twoWay") == (-2, 0) and not [f for f in os.listdir(real(HOME + "data")) if f.startswith("two")], props)
+
+
+def pinchkept():
+    put(HOME + "data\\two", b"\2\0\0\0"); put(HOME + "data\\dim-60"); Dim.begin(); Dim.more = the_cars; start(); place(4); Dim.server(); advance(1500)
+    check("what was chosen is kept for the next start", now_is("two", "twoWay") == (1, 2), props); Dim.connect(pictures=20); Car.connect(); again_on.since = now; advance(1200); live(); check("and used", now_is("two") == (3,) and os.path.exists(real(HOME + "data\\two-try")), props)
+    advance(15500); check("fifteen seconds with a picture: that it is tried is not noted any more", not os.path.exists(real(HOME + "data\\two-try"))); again_on(); check("tried once more", os.path.exists(real(HOME + "data\\two-try")))
+    end_it(); check("an orderly end leaves nothing either, but the choice", [f for f in os.listdir(real(HOME + "data")) if f.startswith("two")] == ["two"], os.listdir(real(HOME + "data")))
+
+
 def early4():
     put(HOME + "data\\dim-60"); put(HOME + "data\\dim-chip"); put(HOME + "data\\map-try"); Dim.begin(); start(); place(3); press(2, 1); advance(500); Dim.server(); advance(500)
     Car.connect(); soon_done.clear(); Car.hum(); Car.put(Car.SESSION, 3); Dim.connect(); advance(400); Car.put(Car.SESSION, 4); Car.first_word(); then = now
@@ -3476,5 +3684,5 @@ broken = [hex(a) for a, n in sizes.items() if bytes(uc.mem_read(a + n, 16)) != b
 check("no write behind a block of memory", not broken, broken)
 errors = [x for x in the_log().splitlines() if "ERROR" in x or " there is no " in x]
 if VERBOSE: print(the_log())
-check("no errors in the log but those expected", STORY in ("drawncut", "drawnturn", "drawnpile", "drawnfails", "mapslow", "mapmixed", "mapbehind", "mapaside", "mapforgets", "mapsame", "mapvaries", "mapwrong", "mapdeaf", "mapother", "mapdown", "maptries", "sharedown", "sharetwice", "directstart", "broken", "silent", "ownback", "ownend", "ownturn", "busy", "eagerbusy", "keepsmore", "endbusy", "nothing", "gone", "gonelate", "leftalone", "stale", "other", "wrongplaces", "closed", "refused", "crash", "ownkept", "newchance", "ringlater", "race", "race2", "toolate", "slow", "strange", "nolist", "notjoined", "nokey", "camerafirst", "covered", "notmade", "reverse_late", "rejoinpending", "rejoinsilent", "rejoinmutekept", "rejoinendjam", "rejoinlost", "rejointired", "rejoinmend", "rejoinmend2", "reverse_jam", "rejoinjam", "beginjam", "beginlost", "crossed") or CASE == "map_new" or not errors, errors)
+check("no errors in the log but those expected", STORY in ("pinchdown", "pinchnext", "drawncut", "drawnturn", "drawnpile", "drawnfails", "mapslow", "mapmixed", "mapbehind", "mapaside", "mapforgets", "mapsame", "mapvaries", "mapwrong", "mapdeaf", "mapother", "mapdown", "maptries", "sharedown", "sharetwice", "directstart", "broken", "silent", "ownback", "ownend", "ownturn", "busy", "eagerbusy", "keepsmore", "endbusy", "nothing", "gone", "gonelate", "leftalone", "stale", "other", "wrongplaces", "closed", "refused", "crash", "ownkept", "newchance", "ringlater", "race", "race2", "toolate", "slow", "strange", "nolist", "notjoined", "nokey", "camerafirst", "covered", "notmade", "reverse_late", "rejoinpending", "rejoinsilent", "rejoinmutekept", "rejoinendjam", "rejoinlost", "rejointired", "rejoinmend", "rejoinmend2", "reverse_jam", "rejoinjam", "beginjam", "beginlost", "crossed") or CASE == "map_new" or not errors, errors)
 sys.exit(1 if fails else 0)

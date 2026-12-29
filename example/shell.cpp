@@ -172,6 +172,7 @@ public:
     else if (what == 3) carplay_press();
     else if (what == 4) dim_map(v);
     else if (what == 5) dim_way(v);
+    else if (what == 6) carplay_two(v);
   }
 
   /* the QML is there: show the window if the unit already gave the app its place */
@@ -259,6 +260,7 @@ private:
     if (carplay_link == LINK_OTHER) set("sum", (int)carplay_sum);
     set("car", carplay_link); set("size", carplay_size); set("live", carplay_live);
     set("dim", dim_state); set("dimRate", dim_rate); set("dimChip", dim_chip); set("route", carplay_route); set("lent", carplay_lent);
+    set("two", two_state); set("twoWay", two_way); set("files", carplay_files);
   }
 
   void watch()

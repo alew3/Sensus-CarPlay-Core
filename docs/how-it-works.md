@@ -185,6 +185,27 @@ have been for something of the car's on top of the picture.
 
 The times of the touches are 16 bits long and begin anew every 65.5 seconds. `whole()` takes care of that.
 
+### Two fingers, a test
+
+`DiPO.exe` sends one finger at a time, so a map cannot be zoomed with two. The iPhone could take two: since iOS 26 its map in CarPlay can be zoomed that way. This is a
+**test for an IHU 3.2**: it has run in the emulator of `tests/test_unit.py` only, and in no car yet. It is off unless it is asked for (`carplay_two()`), and needs the
+map on the driver display to be on, as it uses the same way into `DiPO.exe` ([below](#6-the-map-on-the-driver-display)).
+
+* **Telling the iPhone.** In `/info` the car names its touch screen in the list `hidDevices`, with a description as the HID standard has them. The car's is for one
+  finger. `two_fingers()` in `inside.c` gives the answer a new list, in which that description is one for two (way 1), or in which there is one touch screen more (way
+  2). The car's own list is not changed. A report has 12 bytes, six for each finger: its number, whether it touches, x and y. `two_describe()` in `two.c` makes the description.
+* **Descriptions and reports are data objects of the library's**, and where `DipoClient.dll` makes one is not known. So the car's own description is looked at: which of
+  its words leads to the bytes, which say how many there are, and which one goes up when a list takes the object in. Ours is a copy of it with our bytes. If one of these is
+  not found, or is not the only one, the iPhone is told what the car says, one finger works as ever, and the log has the words that were there.
+* **Sending.** `DiPO.exe` keeps the last touches of all fingers. The app reads them every 8 ms as before, but names none to `DiPO.exe`, which so sends nothing.
+  `two.c` makes reports of them, by the rules for one finger: a tap needs the page's word, a swipe has to begin on the picture. Two fingers on the picture at once are always
+  meant for it. A thread in `DiPO.exe` sends the reports as the command `hidSendReport`, for as long as that iPhone is connected.
+* **If the unit goes down with it**, it is turned off by itself: at once if only `DiPO.exe` has ended, else at the next start (the mark `two-try`).
+
+What a car has to tell is in the log, in lines with `[two]`. Descriptions are written there, places of fingers are not. While the test is on, `carfiles.c` copies
+`DipoClient.dll`, `DiPO.exe` and `IPILib.dll` from the unit to a stick with the folder for logs, into `car`: how the library keeps and sends a touch can be read there if the
+log is not enough. They are the car maker's. They are for whoever owns the car to look into, and not to be passed on.
+
 In the tile nothing is passed on, see the open questions.
 
 ### Shared memory

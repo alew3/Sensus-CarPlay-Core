@@ -60,7 +60,7 @@ extern u32 picture_left;                               /* ms until the picture t
 void carplay_on(int place);                            /* PLACE_... Only in full view are touches passed on */
 int dipo_peek(u32 at, void *to, u32 n), dipo_poke(u32 at, const void *from, u32 n);      /* DiPO.exe's memory; its thread only */
 HANDLE dipo_process(void);
-extern u32 dipo_ui;                                    /* see places.ui */
+extern u32 dipo_ui, dipo_session;                      /* see places.ui, places.session */
 int has_mark(const wchar_t *name);                     /* a file of that name in data */
 void keep_mark(const wchar_t *name, int on);
 u32 noted(const wchar_t *name, u32 v);                 /* a number in data. v: it is written; 0: gives what is there, or 0 */
@@ -78,8 +78,14 @@ void map_end(void);                                    /* the app ends */
 void map_iphone(void);                                 /* the one that is connected waits to be asked for its screen */
 void map_middle(int w, int h);                         /* the size of the middle screen's pictures, when a stream begins */
 void map_was_on(int rate);
+int two_told(void);                                    /* the iPhone that is connected was told of two fingers: DiPO.exe is not to send for one */
+void two_send(u8 (*r)[12], int n);                     /* what two_take() of two.c has given */
+void two_was_on(int way);
 int map_gap(void);                                     /* ms from one picture on the driver display to the next, at least */
 void dim_watch(u32 came, u32 decoded, u32 drawn);      /* how the middle screen does, each a second */
+
+/* ---- carfiles.c ---- */
+void car_files(const wchar_t *folder);                 /* the unit's own programs for CarPlay, to a stick that takes the logs */
 
 /* ---- map_video.c: as video.c below ---- */
 extern volatile int map_failed, map_lost;              /* map_lost: a whole picture is needed */

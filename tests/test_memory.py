@@ -18,7 +18,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "build", "memory")
 MOST_SECONDS = 900
 IMAGE, MADE_BY = "carplay-core-valgrind", "FROM docker.io/library/debian:trixie-slim\nRUN apt-get update && apt-get install -y --no-install-recommends valgrind libc6-dbg && rm -rf /var/lib/apt/lists/*\n"
-JOBS = {"play": "play map.h264", "small": "small map.h264"}
+JOBS = {"play": "play map.h264", "small": "small map.h264", "fingers": "fingers map.h264"}
 JOBS.update({"broken%d" % i: "broken map.h264 %d 25" % (i * 25) for i in range(4)})
 JOBS.update({"nomem%d" % i: "nomem map.h264 %d 30" % (i * 30 + 1) for i in range(4)})
 FOUND = {"leak": "definitely lost", "late": "Invalid read"}                    # Valgrind has to complain here
@@ -61,8 +61,8 @@ def build(machine):
     change("decoder.c", r"static unsigned mark\[32\];", "static unsigned mark[128] __attribute__((aligned(16)));", 1)      # as large as Linux wants it
     with open(here("internal.h"), "w") as f:
         f.write('#pragma once\n#include "util.h"\nvoid row_colours(u32 *to, const u8 *y, const u8 *uv, int n);\nvoid row_mixed(u8 *to, const u8 *u, const u8 *v, int n);\n')
-    core = ["util.c", "h264.c"] + ["convert.c"] * (machine == "aarch64")                # which is written for ARM
-    for name in core + ["util.h", "h264.h"]: shutil.copy(os.path.join(ROOT, "core", name), OUT)
+    core = ["util.c", "h264.c", "two.c"] + ["convert.c"] * (machine == "aarch64")                # which is written for ARM
+    for name in core + ["util.h", "h264.h", "two.h"]: shutil.copy(os.path.join(ROOT, "core", name), OUT)
     ff = os.path.join(ROOT, "third_party", "ffmpeg")
     sources = [os.path.join(ff, d, n) for d in sorted(os.listdir(ff)) if d.startswith("lib") for n in sorted(os.listdir(os.path.join(ff, d))) if n.endswith(".c") and not n.endswith("_template.c")]
     made = quiet(sys.executable, "-m", "ziglang", "cc", "-target", machine + "-linux-gnu.2.28", *"-g -O1 -std=gnu11 -w -fno-sanitize=undefined -fno-math-errno -fno-strict-aliasing".split(),

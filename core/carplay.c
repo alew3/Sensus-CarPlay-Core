@@ -14,6 +14,7 @@
  * DiPO.exe is compared with those by a checksum; with one that is not in BUILDS, this does nothing. */
 #include "car.h"
 #include "h264.h"
+#include "two.h"
 
 volatile unsigned carplay_sum;
 volatile int carplay_plane, carplay_lent, carplay_route, carplay_link, carplay_size, carplay_live, carplay_x, carplay_y, carplay_w, carplay_h;
@@ -62,7 +63,7 @@ int poke_word(u32 at, u32 v) { return poke(at, &v, 4); }
 int dipo_peek(u32 at, void *to, u32 n) { return peek(at, to, n); }
 int dipo_poke(u32 at, const void *from, u32 n) { return poke(at, from, n); }
 HANDLE dipo_process(void) { return dipo; }
-u32 dipo_ui;
+u32 dipo_ui, dipo_session;
 
 typedef struct { DWORD size, usage, id, heap, module, threads, parent; LONG priority; DWORD flags; wchar_t exe[260]; DWORD base, key; } process_entry;
 
@@ -157,7 +158,7 @@ static int known(void)
   const picture_way *its = b->kind->way;
   LOG("[car] an %s", b->kind->name);
   if (its->under && !may_under) { LOGE("[car] its picture lies under the window, and this app's page is not made for that. Nothing is changed"); return LINK_OTHER; }
-  build = b; dipo_ui = b->ui; our_size[5] = b->fps; its_way = its;
+  build = b; dipo_ui = b->ui; dipo_session = b->session; our_size[5] = b->fps; its_way = its;
   if (its->found) its->found();
   if (its->fps) our_size[5] = its->fps();
   carplay_plane = its->under;
@@ -806,6 +807,10 @@ void map_trying(int on) { if (on) leave_mark(L"map-try"); else { no_mark(L"map-t
 void map_asking(int on) { static int is; if (is != on) keep_mark(L"key-try", is = on); }
 static void map_remembered(void)
 {
+  int way = (int)noted(L"two", 0);
+  if (way && there(L"two-try")) { LOGE("[two] the unit went down right after an iPhone was told of two fingers: turned off"); no_mark(L"two"); way = 0; two_state = TWO_GIVEN_UP; }
+  no_mark(L"two-try");
+  two_was_on(way);
   if (there(L"key-try")) { LOGE("[map] the last start ended while the iPhone was asked for a whole picture of the map: not asked any more"); no_mark(L"key-try"); leave_mark(L"key-bad"); }
   int rate = there(L"dim-60") ? 60 : there(L"dim-30") ? 30 : 0;
   dim_chip = there(L"map-chip");                       /* up to 0.3.0 the page had a choice, in dim-chip: not read any more */
@@ -1362,7 +1367,6 @@ static DWORD worker(void *unused)
 
 /* ---- fingers. DiPO.exe gets all touches itself, keeps the last 60 of them, and passes on those of one finger: which, the menu tells it, by the
  * number of the finger and the time from when it counts. We take both from what it keeps. ---- */
-typedef struct { u32 finger, time, down, x, y; } touch;
 
 /* IPILib needs its one IPI_ExternalInterface in the process and does not look whether it is there; without it the program ends at the first tap. */
 static int (*finger_call(void))(BYTE, const u32 *, u32)
@@ -1384,6 +1388,28 @@ static int (*finger_call(void))(BYTE, const u32 *, u32)
 static u32 whole(u32 time) { u32 now = GetTickCount() + 1000; return now - (u16)(now - time); }
 static int apart(u32 a, u32 b) { int d = (int)(a - b); return d < 0 ? -d : d; }
 
+/* The iPhone that is connected was told of a touch screen for two fingers: it gets its touches from us, and no finger is named to DiPO.exe, which would send for one.
+ * 1: that was all for this time */
+static int two_round(u32 now, int pressed)
+{
+  static two_hand hand;
+  static touch t[TWO_LIST];
+  static u8 out[TWO_MOST][TWO_REPORT];
+  static int were;
+  u32 k[4] = { 0 }, thread;
+  int area[4] = { carplay_x, carplay_y, carplay_w, carplay_h }, two = two_told(), n;
+  if (two != were) { were = two; two_begin(&hand); if (two) log_sync(); }
+  if (!two) return 0;
+  if (carplay_live != LIVE_YES || full != PLACE_FULL || ending || !area[2] || !area[3]) { if (two_lift(&hand, out[0])) two_send(out, 1); return 1; }
+  thread = word(is.input + 8);
+  if (!thread || !peek(thread + 0x100, k, 16) || k[0]) return 1;
+  n = (int)(k[3] - k[2]) / (int)sizeof *t;
+  if (n < 0 || n > TWO_LIST || (n && !peek(k[2], t, (u32)n * sizeof *t))) return 1;
+  n = two_take(&hand, t, n, now, pressed, area, FULL_W, FULL_H, out);
+  if (n) two_send(out, n);
+  return 1;
+}
+
 /* A touch is passed on when the page says that it was pressed. The unit does not tell the page of every swipe, so one that begins on the
  * picture is passed on without that; a tap is not, as it may be meant for something of the unit's over the picture. */
 static DWORD fingers(void *unused)
@@ -1397,6 +1423,7 @@ static DWORD fingers(void *unused)
   for (;; Sleep(carplay_live == LIVE_YES ? 8 : 200)) {
     u32 k[4] = { 0 }, thread, now = GetTickCount();
     int n = 0, i, from = -1;
+    if (two_round(now, done != presses)) { done = presses; waits = 0; before = now | 1; continue; }
     if (full != mode) { mode = full; done = presses; waits = 0; before = now | 1; }      /* what was touched in the other place is not for this one */
     if (carplay_live == LIVE_YES && !tried++) name_finger = finger_call();
     if (carplay_live != LIVE_YES || !name_finger) { waits = 0; done = presses; continue; }

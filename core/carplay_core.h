@@ -100,6 +100,19 @@ extern volatile int carplay_route;                     /* who guides a route: 0 
 void dim_map(int rate);                                /* pictures a second, 30 or 60; 0: off. Remembered for the next starts */
 void dim_way(int chip);                                /* what decodes it. 0: the processor, so that the video chip is the middle screen's alone; 1: the video chip. Remembered too */
 
+/* ---- two fingers, to zoom a map: a test for an IHU 3.2, off unless it is asked for. It needs the map on the driver display to be on (dim_map) ---- */
+enum {
+  TWO_NO_MAP = -3,                                     /* dim_map is off */
+  TWO_GIVEN_UP,                                        /* the unit went down with it: it was turned off */
+  TWO_NOT,                                             /* the car's touch screen could not be had for it: the log says why */
+  TWO_OFF, TWO_WAITS,                                  /* WAITS: for an iPhone */
+  TWO_REPLUG,                                          /* the iPhone was connected before: unplug it and connect it again */
+  TWO_TOLD, TWO_SENT                                   /* the iPhone knows of two fingers; and both have been sent to it at once */
+};
+extern volatile int two_state, two_way;
+void carplay_two(int way);                             /* 0: off; 1: the car's touch screen is told as one for two fingers; 2: one for two is told beside it. Remembered; from the next connection on */
+extern volatile int carplay_files;                     /* 1: a stick has got the unit's own programs for CarPlay, see carfiles.c */
+
 /* ---- touches ---- */
 void carplay_press(void);                              /* a finger has come down on the picture in full view; where, the core finds out itself */
 

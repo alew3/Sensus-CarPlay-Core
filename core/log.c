@@ -164,6 +164,7 @@ static void logs_to_stick(const wchar_t *stick)
   if (GetFileAttributesW(folder) == 0xFFFFFFFFu) return;
   wsprintfW(mine, L"%s\\view-%04d.log", folder, run);
   int ok = to_stick(log_open(file), mine, 0);
+  if (ok) car_files(folder);
   if (ok == 2 && !again) return;                       /* a stick that has this run's log has the older ones too */
   u32 t = GetTickCount(), before = poured;
   for (int i = APPLOG_OLD + RUNS; ok && i; i--) {      /* the shared ones first. The oldest first, as it is the next to go */

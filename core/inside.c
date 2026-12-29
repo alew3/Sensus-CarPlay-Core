@@ -9,6 +9,8 @@
  *   inside_session:  a phone has connected: the session's pointer is set
  *   inside_setup:    just before it answers a SETUP: the answer for 111 is added, with a port, at which reader() waits for the stream
  *
+ * And a touch screen for two fingers, which has nothing to do with the map but needs the first of these: see two_fingers().
+ *
  * No code of the unit is changed. The stream's key and its decryption are the library's own functions. What was read goes into a ring in this
  * memory, from where map.c takes it.
  *
@@ -142,12 +144,186 @@ HERE static int offers(inside *p, u32 session, u32 request)
   return (int)p->offered;
 }
 
+/* ---- two fingers, to zoom a map ----
+ * The car names its touch screen in /info, in the list "hidDevices", with a description as the USB standard has them for such a thing; a finger is then sent as a
+ * command, "hidSendReport", in the form that the description gives. The car's is for one finger. An iPhone takes two (in its maps from iOS 26 on) if the description
+ * has two, and each report says of both. So the answer gets a new list, in which the car's touch screen has another description (TWO_INSTEAD), or in which there is one
+ * more (TWO_BESIDE). The car's own list and what is in it are not changed: DiPO.exe may keep them.
+ *
+ * Descriptions and reports are data objects of the library's, and where it makes one is not known. So the car's own description is looked at: which of its words leads to
+ * the bytes, which one says how many there are, and which one counts the references. A copy with our bytes is one of ours, and counts from so far up that the library
+ * never comes to give it back. Each step is checked, and if one is not as expected the iPhone is told nothing new: `step` and `seen` say what was there. */
+HERE static int can_read(inside *p, u32 at, u32 n) { return at >= 0x10000 && at < 0x80000000u - n && !FN(f2, p->does[DO_BAD])(at, n); }
+HERE static int described(const volatile u8 *d, u32 n)  /* n bytes are whole items of a description, and all that was opened in it is closed */
+{
+  u32 i = 0;
+  int open = 0, had = 0;
+  while (i < n) {
+    u32 item = d[i], size = item & 3;
+    if (item == 0xFE) return 0;
+    if ((item & 0xFC) == 0xA0) { open++; had = 1; }
+    if ((item & 0xFC) == 0xC0 && --open < 0) return 0;
+    i += 1 + (size == 3 ? 4 : size);
+  }
+  return i == n && had && !open;
+}
+HERE static int look_into(inside *p, two_seen *s)
+{
+  u32 from = s->object - 4 * TWO_FRONT;
+  if (s->object & 3 || !can_read(p, from, 4 * TWO_WORDS)) return 0;
+  for (u32 i = 0; i < TWO_WORDS; i++) s->words[i] = MEM(from + 4 * i);
+  for (u32 j = 2 * TWO_FRONT; j < 2 * TWO_WORDS; j++) {      /* one of its words leads to the bytes, or they begin there, in the object itself */
+    u32 i = j / 2, at = j & 1 ? from + 4 * i : s->words[i];
+    const volatile u8 *d = (const volatile u8 *)at;
+    if (!can_read(p, at, 4) || (d[0] != 0x05 && d[0] != 0x06)) continue;      /* each begins with the page of what follows */
+    for (u32 k = TWO_FRONT; k < TWO_WORDS; k++) {
+      u32 n = s->words[k];
+      if (k == i || n < 16 || n > 1024 || !can_read(p, at, n) || !described(d, n)) continue;
+      for (u32 b = 0; b < sizeof s->first; b++) s->first[b] = b < n ? d[b] : 0;
+      s->at = at; s->bytes = n;
+      return 1;
+    }
+  }
+  return 0;
+}
+/* The word that goes up by the same each time that a list takes the object in, and is as before once the list has gone */
+HERE static int counted(inside *p, const two_seen *s)
+{
+  u32 from = s->object - 4 * TWO_FRONT, list = FN(f3, LIB(LIST_NEW))(0, 0, LIB(LIST_VALUES)), was[4][TWO_WORDS], found = 0;
+  if (!list) return 0;
+  for (int k = 0; k < 4; k++) {
+    for (u32 i = 0; i < TWO_WORDS; i++) was[k][i] = MEM(from + 4 * i);
+    if (k < 3) FN(f2, LIB(LIST_ADD))(list, s->object);
+  }
+  drop(p, list);
+  for (u32 i = 0; i < TWO_WORDS; i++) {
+    u32 by = was[1][i] - was[0][i];
+    if (!by || by > 0x10000 || was[2][i] - was[1][i] != by || was[3][i] - was[2][i] != by || MEM(from + 4 * i) != was[0][i]) continue;
+    found++; p->count_at = i; p->count_by = by;
+  }
+  return found == 1;
+}
+HERE static u32 made(inside *p, u32 *to, const two_seen *s, u8 *ours, u32 n)      /* an object as the car's, with n bytes of ours */
+{
+  u32 in = s->at - (s->object - 4 * TWO_FRONT);
+  volatile u8 *bytes = in < 4 * TWO_WORDS ? (u8 *)to + in : ours;
+  for (u32 i = 0; i < TWO_WORDS; i++) {
+    u32 w = s->words[i];
+    to[i] = i == p->count_at ? w + (p->count_by << 12) : i < TWO_FRONT ? w : w == s->at ? (u32)bytes : w == s->bytes ? n : w;
+  }
+  p->bytes_in = bytes == ours ? 0 : in;
+  if (p->bytes_in) for (u32 b = 0; b < n; b++) bytes[b] = ours[b];
+  return (u32)(to + TWO_FRONT);
+}
+HERE static u32 value(inside *p, u32 dict, u32 key)     /* of any kind, as the library's object */
+{
+  if (p->gets) return FN(f2, LIB(DICT_GET))(dict, key);
+  for (u32 type = 0; type < 64; type++) {              /* it has only said whether there is one: then by its kind, and which number that has is not known */
+    int e = 0;
+    u32 v = FN(f4, LIB(DICT_TYPED))(dict, key, type, (u32)&e);
+    if (v && !e) return v;
+  }
+  return 0;
+}
+HERE static u32 device(inside *p, u32 devices, u32 i)
+{
+  int e = 0;
+  u32 d = FN(f4, LIB(LIST_TYPED))(devices, i, FN(u32 (*)(void), LIB(DICT_TYPE))(), (u32)&e);
+  return e ? 0 : d;
+}
+HERE static int offer_two(inside *p, u32 way, u32 answer, u32 devices, u32 n, u32 touch, const u32 *k)
+{
+  const two_seen *s = &p->seen[touch];
+  u32 car = device(p, devices, touch), own = way == TWO_BESIDE ? text(p, p->names[N_OWN]) : 0, id = way == TWO_BESIDE ? own : value(p, car, LIB(K_UUID));
+  u32 list = FN(f3, LIB(LIST_NEW))(0, 0, LIB(LIST_VALUES)), keep = FN(f3, LIB(LIST_NEW))(0, 0, LIB(LIST_VALUES)), d = dictionary(p);
+  int ok = id && list && keep && d;
+  for (u32 i = 0; ok && i < n; i++) ok = device(p, devices, i) != 0;
+  if (ok && !p->sender) ok = (p->sender = FN(f6, p->does[DO_THREAD])(0, 32768, p->sender_at, (u32)p, 0, 0)) != 0;
+  if (ok) {
+    for (u32 i = 0; i < TWO_THINGS; i++) made(p, p->thing[i], s, p->sent[i], TWO_REPORT);
+    FN(f3, LIB(DICT_SET))(d, LIB(K_UUID), id);
+    FN(f3, LIB(DICT_SET))(d, k[N_DESCRIPTOR], made(p, p->desc_thing, s, p->desc, p->desc_bytes));
+    for (int i = N_NAME; i <= N_COUNTRY; i++) { u32 v = value(p, car, k[i]); if (v) FN(f3, LIB(DICT_SET))(d, k[i], v); }
+    for (u32 i = 0; i < n; i++) {
+      if (i == touch) FN(f2, LIB(LIST_ADD))(list, d);
+      if (i != touch || way == TWO_BESIDE) FN(f2, LIB(LIST_ADD))(list, device(p, devices, i));
+    }
+    FN(f2, LIB(LIST_ADD))(keep, id);
+    p->name = id;
+    u32 before = p->hold[p->holds & 1];                /* the thread may still have the last one's in its hand, but not the one's before that */
+    p->hold[p->holds++ & 1] = keep; keep = before;
+    FN(f3, LIB(DICT_SET))(answer, k[N_DEVICES], list);
+  }
+  drop(p, own); drop(p, d); drop(p, keep); drop(p, list);
+  return ok;
+}
+HERE static u32 two_fingers(inside *p, u32 way, u32 answer)      /* gives how far it came */
+{
+  u32 k[NAMES], step = AT_LIST, touch = TWO_DEVICES, n = 0, devices;
+  int e = 0;
+  for (int i = 0; i < NAMES; i++) k[i] = text(p, p->names[i]);
+  for (u32 i = 0; i < TWO_DEVICES; i++) p->seen[i].object = p->seen[i].bytes = 0;
+  devices = FN(f4, LIB(DICT_TYPED))(answer, k[N_DEVICES], FN(u32 (*)(void), LIB(LIST_TYPE))(), (u32)&e);
+  if (devices && !e) {
+    step = AT_SCREEN;
+    p->gets = FN(f2, LIB(DICT_GET))(answer, k[N_DEVICES]) == devices;
+    n = FN(f1, LIB(LIST_COUNT))(devices);
+    for (u32 i = 0; i < n && i < TWO_DEVICES; i++) {
+      two_seen *s = &p->seen[i];
+      u32 d = device(p, devices, i);
+      s->object = d ? value(p, d, k[N_DESCRIPTOR]) : 0;
+      if (s->object && look_into(p, s) && touch == TWO_DEVICES && s->first[0] == 0x05 && s->first[1] == 0x0D && s->first[2] == 0x09 && s->first[3] == 0x04) touch = i;      /* "touch screen" */
+    }
+  }
+  p->devices = n;
+  if (touch < TWO_DEVICES) step = !counted(p, &p->seen[touch]) ? AT_COUNT : offer_two(p, way, answer, devices, n, touch, k) ? TWO_DONE : AT_OFFER;
+  for (int i = 0; i < NAMES; i++) drop(p, k[i]);
+  return step;
+}
+
+HERE static int there_still(inside *p)                  /* the one that was told of two is connected: its session is not to be used any more after that */
+{
+  return p->told_two && p->newest && MEM(p->state) == 4 && can_read(p, p->newest + S_SETUP, 4) && MEM(p->newest + S_SETUP) == (u32)p->thunk[HOOK_SETUP];
+}
+HERE static void send_two(inside *p, const volatile u8 *r)
+{
+  u32 i = p->sends % TWO_THINGS, d = dictionary(p), kind = text(p, p->names[N_SEND]), key = text(p, p->names[N_REPORT]);
+  volatile u8 *to = p->bytes_in ? (u8 *)p->thing[i] + p->bytes_in : p->sent[i];
+  if (d && kind && key) {
+    for (int b = 0; b < TWO_REPORT; b++) to[b] = r[b];
+    FN(f3, LIB(DICT_SET))(d, LIB(K_TYPE), kind); FN(f3, LIB(DICT_SET))(d, LIB(K_UUID), p->name); FN(f3, LIB(DICT_SET))(d, key, (u32)(p->thing[i] + TWO_FRONT));
+    u32 e = FN(f4, LIB(SEND_COMMAND))(p->newest, d, 0, 0);
+    if (e) { p->send_errors++; p->send_error = e; }
+    p->sends++;
+  }
+  drop(p, key); drop(p, kind); drop(p, d);
+}
+/* A thread, one for as long as DiPO.exe runs: sends what the app has put there. If it is behind, of moves only the last one counts; that a finger comes or goes is never left out */
+HERE u32 inside_sender(inside *p)
+{
+  u32 idle = 0;
+  for (;;) {
+    u32 put = p->put_two;
+    if (put == p->taken_two) idle++; else idle = 0;
+    FN(f1, p->does[DO_SLEEP])(!p->told_two ? 200 : idle > 250 ? 16 : 4);
+    if (put - p->taken_two > TWO_THINGS) p->taken_two = put - TWO_THINGS;
+    for (; p->taken_two != put; p->taken_two++) {
+      const volatile u8 *r = p->report[p->taken_two % TWO_THINGS], *next = p->report[(p->taken_two + 1) % TWO_THINGS];
+      if (!there_still(p)) { p->taken_two = put; break; }
+      if (put - p->taken_two > 4 && r[1] == next[1] && r[7] == next[7]) p->skipped++; else send_two(p, r);
+    }
+  }
+}
+
 /* copyProperty(server, name, qualifier, error, ours): asked for "vehicleInformation", the last thing for /info. The answer so far is in the
  * caller's caller's r5, which the function between has kept at its stack's start. */
 HERE u32 inside_on_info(inside *p, u32 *r)
 {
   u32 go_on = LIB(0x74540), *kept = r + 13 + 0x58 / 4;
   if (r[1] != LIB(K_VEHICLE) || kept[8] != LIB(0x7594)) return go_on;
+  u32 way = p->two && kept[1] && heard(p) ? p->two : 0;      /* only while the app is there, as with the map: nobody else sends for two */
+  p->told_two = 0;
+  if (way) { p->step = two_fingers(p, way, kept[1]); p->told_two = p->step == TWO_DONE ? way : 0; p->tried++; }
   if (!offers(p, 0, 0)) return go_on;
   u32 answer = kept[1], screens = a_list(p, answer, K_DISPLAYS), d = screens ? dictionary(p) : 0;
   if (!d) { p->error = 1; return go_on; }
@@ -169,7 +345,8 @@ HERE u32 inside_on_session(inside *p, u32 *r)           /* sessionCreated(server
   FN(f4, LIB(0x7956C))(r[0], r[1], r[2], r[3]);
   if (MEM(r[1] + S_SETUP) == LIB(0x74E2C)) MEM(r[1] + S_SETUP) = (u32)p->thunk[HOOK_SETUP]; else p->error = 2;
   p->sessions++;
-  if (p->by != BY_INFO || (int)(FN(u32 (*)(void), p->clock)() - p->decided) >= SAME_MS) p->decided = p->by = p->offered = 0;      /* a new connection, unless its /info has just come before it */
+  if (p->by != BY_INFO || (int)(FN(u32 (*)(void), p->clock)() - p->decided) >= SAME_MS) p->decided = p->by = p->offered = p->told_two = 0;      /* a new connection, unless its /info has just come before it */
+  p->newest = 0;
   p->port = 0;                                         /* a stream that is still waited for is of a phone before this one: a pulled cable does not end it */
   return 0;
 }
@@ -310,7 +487,7 @@ HERE u32 inside_on_setup(inside *p, u32 *r)
   u32 go_on = LIB(0x74E2C), *kept = r + 13 + 0x8C / 4, *above = kept + 9;
   if (r[12] != LIB(0x1622C) || kept[8] != LIB(0x8080)) { p->error = 9; return go_on; }
   u32 request = r[9], answer = above[0x10 / 4], streams = a_list(p, request, K_STREAMS);
-  p->setups++;
+  p->setups++; p->newest = r[0];
   if (!answer || !request || !(streams ? p->offered : (u32)offers(p, r[0], request))) return go_on;      /* one that was told is answered, whether Lysview is still there or not */
   if (!streams) {
     u32 key = text(p, p->key_features);

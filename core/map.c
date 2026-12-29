@@ -82,6 +82,7 @@ static int attach(void)
   return 1;
 }
 
+static int two_wants(void);                            /* what the next one is to be told of fingers */
 static int install(void)                               /* 1: it is there; 0: not yet; below 0: DIM_... */
 {
   u32 client = 0, server = 0, hook[3] = { 0 }, ui = 0;
@@ -102,14 +103,14 @@ static int install(void)                               /* 1: it is there; 0: not
   HANDLE core = dll_load("coredll.dll"), ws = dll_load("ws2.dll"), dipo = dipo_process();
   void *(*get)(HANDLE, void *, DWORD, DWORD, DWORD) = dll_function(core, "VirtualAllocEx");
   BOOL (*flush)(HANDLE, const void *, DWORD) = dll_function(core, "FlushInstructionCache");
-  static const char *const DOES_NAME[DOES] = { "CreateThread", "WaitForSingleObject", "CloseHandle", "accept", "recv", "closesocket", "ioctlsocket", "select" };
+  static const char *const DOES_NAME[DOES] = { "CreateThread", "WaitForSingleObject", "CloseHandle", "IsBadReadPtr", "Sleep", "accept", "recv", "closesocket", "ioctlsocket", "select" };
   void (*const HOOK[HOOKS])(void) = { inside_info, inside_session, inside_setup };
   u32 from = (u32)inside_begin & ~1u;                  /* a function's address has the lowest bit set: Thumb */
   u32 code = ((u32)inside_end & ~1u) - from, data = (sizeof(inside) + 15) & ~15u, front = (data + code + 4095) & ~4095u, all = front + INSIDE_ROOM + INSIDE_RING;
   u8 *mine = ihu_alloc(front), *back = ihu_alloc(front);
   inside *p = (inside *)(void *)mine;
   if (!get || !flush || !mine || !back) return DIM_CLOSED;
-  for (int i = 0; i < DOES; i++) if (!(p->does[i] = (u32)dll_function(i < DO_ACCEPT ? core : ws, DOES_NAME[i]))) return DIM_CLOSED;
+  for (int i = 0; i < DOES; i++) if (!(p->does[i] = (u32)dll_function(i < DO_ACCEPT ? core : ws, DOES_NAME[i])) && i != DO_BAD && i != DO_SLEEP) return DIM_CLOSED;      /* the map needs no Sleep: see two_beat() */
   if (!(p->clock = (u32)dll_function(core, "GetTickCount"))) return DIM_CLOSED;
   u32 at = (u32)get(dipo, 0, all, 0x3000, 0x40);       /* MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE */
   if (!at) { LOGE("[map] no memory in DiPO.exe, error %u", GetLastError()); return DIM_CLOSED; }
@@ -123,6 +124,10 @@ static int install(void)                               /* 1: it is there; 0: not
   p->width = MAP_W; p->height = MAP_H; p->wide_mm = 115; p->high_mm = 69; p->fps = (u32)dim_rate;      /* as many dots in a millimetre as on the middle screen */
   p->safe[0] = SAFE_X; p->safe[1] = SAFE_Y; p->safe[2] = SAFE_W; p->safe[3] = SAFE_H;
   p->listener = p->conn = ~0u;
+  static const char *const NAME[NAMES] = { "hidDevices", "hidDescriptor", "name", "displayUUID", "hidProductID", "hidVendorID", "hidCountryCode", "hidSendReport", "hidReport", "5056b900" };
+  for (int i = 0; i < NAMES; i++) fmt(p->names[i], sizeof p->names[i], "%s", NAME[i]);
+  p->state = dipo_session; p->sender_at = at + data + ((u32)inside_sender - from);
+  p->desc_bytes = (u32)two_describe(p->desc, FULL_W, FULL_H); p->two = p->does[DO_BAD] && p->does[DO_SLEEP] ? (u32)two_wants() : 0;
   fmt(p->key_url, sizeof p->key_url, "initialURL"); fmt(p->key_features, sizeof p->key_features, "enabledFeatures"); fmt(p->alt, sizeof p->alt, "altScreen");
   fmt(p->areas, sizeof p->areas, "viewAreas"); fmt(p->key_first, sizeof p->key_first, "initialViewArea"); fmt(p->key_safe, sizeof p->key_safe, "safeArea");
   fmt(p->key_x, sizeof p->key_x, "originXPixels"); fmt(p->key_y, sizeof p->key_y, "originYPixels"); fmt(p->show, sizeof p->show, "showUI");
@@ -312,6 +317,90 @@ static int tell(u32 want)                              /* what the next iPhone i
   return dipo_poke(AT(url), url, sizeof url) && dipo_poke(AT(fps), &rate, 4) && dipo_poke(AT(not_for), not_for, sizeof not_for) && here(want);
 }
 
+/* ---- two fingers ----
+ * What is told and sent is in inside.c, which finger is where in two.c. Its code is in DiPO.exe only while the map is on, and it is told only with the large size, so to
+ * an iPhone that this app will show: the car's own page sends for one finger, which does not fit the description that is told with TWO_INSTEAD. */
+volatile int two_state, two_way;
+static volatile int two_is;                            /* how the iPhone that is connected was told, 0: not */
+static int two_said, two_can, two_both;                /* what the next one is told; the functions for it are there; both fingers have been down */
+static u32 two_in, two_trial;                          /* the memory that this is said of; since when a connection with it is tried */
+static struct { u32 told, tried, step, gets, devices, sends, send_errors, send_error, skipped; } two, two_was;
+typedef char two_check[__builtin_offsetof(inside, skipped) - __builtin_offsetof(inside, told_two) + 4 == sizeof two ? 1 : -1];
+
+static int two_wants(void) { return on && (carplay_size == 1 || carplay_size == 2) ? two_way : 0; }
+int two_told(void) { return two_is; }
+void two_was_on(int way) { two_way = way; }
+void carplay_two(int way)
+{
+  two_way = way < 0 || way > TWO_BESIDE ? 0 : way;
+  if (two_way) noted(L"two", (u32)two_way); else keep_mark(L"two", 0);
+  two_state = 0;
+}
+static void two_try(int yes) { two_trial = yes ? GetTickCount() | 1 : 0; keep_mark(L"two-try", yes); }      /* found at the next start: the unit went down with it */
+
+void two_send(u8 (*r)[TWO_REPORT], int n)              /* on the fingers' thread */
+{
+  u32 put;
+  if (!there || !dipo_peek(AT(put_two), &put, 4)) return;
+  for (int i = 0; i < n; i++) {
+    if (r[i][1] && r[i][7] && !two_both++) LOG("[two] both fingers are down");
+    if (!dipo_poke(AT(report) + put % TWO_THINGS * TWO_REPORT, r[i], TWO_REPORT) || (put++, !dipo_poke(AT(put_two), &put, 4))) return;
+  }
+}
+
+static void two_says(void)                             /* all that is needed to see what was not as expected. A description says nothing of its owner */
+{
+  static const char *const STEP[] = { "nothing", "the car names no list of devices", "no touch screen was found among them", "how references are counted was not found", "the new list could not be made", "it is told" };
+  static two_seen s;
+  static char t[600];
+  u32 count[2] = { 0 };
+  dipo_peek(AT(count_at), count, sizeof count);
+  LOG("[two] way %d, time %u: %s; %u devices, had by their %s; references at %d, by %x", two_said, two.tried, two.step <= TWO_DONE ? STEP[two.step] : "?", two.devices, two.gets ? "names" : "kind", (int)count[0] - TWO_FRONT, count[1]);
+  for (u32 i = 0; i < two.devices && i < TWO_DEVICES; i++) {
+    if (!dipo_peek(AT(seen) + i * sizeof s, &s, sizeof s)) return;
+    int n = 0;
+    for (int k = 0; k < TWO_WORDS; k++) n += fmt(t + n, (int)sizeof t - n, " %x", s.words[k]);
+    LOG("[two] device %u: the object at %x:%s", i, s.object, t);
+    if (s.bytes) LOG("[two] %u bytes at %x: %s", s.bytes, s.at, hex_text(t, sizeof t, s.first, s.bytes < sizeof s.first ? s.bytes : sizeof s.first, sizeof s.first));
+  }
+}
+
+static void two_beat(u32 now, int session)
+{
+  static u32 looked, said_at;
+  static int is_was;
+  int phone = session == 3 || session == 4;
+  if (now - looked < 100) return;
+  looked = now;
+  if (there) {
+    u32 has[2] = { 0 };
+    if (two_in != there) {
+      if (!dipo_peek(AT(does[DO_BAD]), has, sizeof has) || !dipo_peek(AT(told_two), &two_was, sizeof two_was)) return;
+      two_in = there; two_can = has[0] && has[1]; two_said = -1;
+    }
+    int want = two_can ? two_wants() : 0;
+    if (want != two_said && dipo_poke(AT(two), &want, 4)) { two_said = want; LOG("[two] the next iPhone is told of %s", want == TWO_BESIDE ? "a second touch screen, for two fingers" : want ? "a touch screen for two fingers" : "the car's touch screen"); }
+    if (!dipo_peek(AT(told_two), &two, sizeof two)) return;
+    if (two.tried != two_was.tried) two_says();
+    if (now - said_at >= 5000 && (two.sends != two_was.sends || two.send_errors != two_was.send_errors)) {
+      said_at = now; LOG("[two] sent %u, left out %u; errors %u, the last one %x", two.sends, two.skipped, two.send_errors, two.send_error);
+      two_was = two;
+    }
+    two_was.tried = two.tried;
+  }
+  two_is = there && phone && !unseen ? (int)two.told : 0;
+  if (two_is && !is_was) { two_both = 0; two_try(1); LOG("[two] this one was told of two fingers"); }
+  if (two_trial && (!two_is || (carplay_live == LIVE_YES && now - two_trial > 15000))) two_try(0);
+  is_was = two_is;
+  if (!two_way) { if (two_state != TWO_GIVEN_UP) two_state = TWO_OFF; }
+  else two_state = !on ? TWO_NO_MAP : !there ? TWO_WAITS : !two_can || (phone && !two_is && two.tried && two.step != TWO_DONE) ? TWO_NOT : !phone ? TWO_WAITS : two_is != two_way ? TWO_REPLUG : two_both ? TWO_SENT : TWO_TOLD;
+}
+static void two_gone(void)                             /* DiPO.exe has ended */
+{
+  if (two_trial) { LOGE("[two] DiPO.exe has ended right after an iPhone was told of two fingers: turned off"); two_try(0); carplay_two(0); two_state = TWO_GIVEN_UP; }
+  two_is = 0; two_in = 0;
+}
+
 int map_gap(void) { return dim_rate > 30 ? 15 : 30; }  /* ms from one picture on the driver display to the next, at least: its chip takes over a new one 60 times a second */
 
 /* The middle screen comes first. Step 1: the map is not drawn any more, and the car's own is there again. Step 2: it is not decoded any more
@@ -357,6 +446,7 @@ void map_beat(u32 now, int session)                    /* session: 3, 4: an iPho
   static u32 looked, taken, drawn_at, tries_at, held, since, attached;
   static int tries, phone_was;
   static u32 looked_back;
+  two_beat(now, session);
   if (look_back && now - looked_back >= 1000) { looked_back = now; look_back = !display_left(); }
   if (changed) {
     changed = 0; tries = 0; slow = slow > 1 ? slow : 0; strikes = 0;
@@ -455,10 +545,10 @@ void map_middle(int w, int h)                          /* the middle screen's pi
   give_up(DIM_MIXED_UP);
 }
 
-void map_gone(void) { stop(); stream = active = 0; there = 0; tried = 0; if (on) dim_state = DIM_WAITS; }      /* DiPO.exe has ended, and with it all that was in it */
+void map_gone(void) { two_gone(); stop(); stream = active = 0; there = 0; tried = 0; if (on) dim_state = DIM_WAITS; }      /* DiPO.exe has ended, and with it all that was in it */
 /* An orderly end: the unit did not go down, so no mark may tell the next start that it did. The map's decoder takes its own away as it closes, and
  * map_closed() waits for that only if it has been stopped. */
-void map_end(void) { stop(); map_trying(0); map_asking(0); }
+void map_end(void) { stop(); map_trying(0); map_asking(0); if (two_trial) two_try(0); }
 void dim_map(int rate)
 {
   if (rate) dim_rate = rate > 30 ? 60 : 30;
