@@ -82,7 +82,8 @@ extern volatile unsigned video_pictures, screen_drawn; /* how many have been dec
  * stutter, freeze or stop CarPlay, and the unit may restart. It is there from the iPhone's next connection on, in the place of the car's own map,
  * which the driver has to have on show there. The middle screen comes first: when it falls behind, the map is turned off by itself. ---- */
 enum {
-  DIM_TOO_SLOW = -5,                                   /* the middle screen fell behind: off until the iPhone's next connection */
+  DIM_MIXED_UP = -6,                                   /* as DIM_NOT_THIS, but the adapter cannot be told from an iPhone: the map is off for all, and CarPlay right from its next connection on */
+  DIM_TOO_SLOW,                                        /* the middle screen fell behind: off until the iPhone's next connection */
   DIM_NO_DECODER,
   DIM_OTHER,                                           /* this unit has another DiPO.exe or DipoClient.dll than those it was made for. Nothing was changed */
   DIM_CLOSED,                                          /* DiPO.exe cannot be written */
@@ -90,7 +91,8 @@ enum {
   DIM_OFF, DIM_WAITS,                                  /* WAITS: for an iPhone */
   DIM_REPLUG,                                          /* the iPhone was connected before: unplug it and connect it again */
   DIM_ASKED, DIM_NONE,                                 /* NONE: this iPhone sends no map */
-  DIM_LIVE
+  DIM_LIVE,
+  DIM_NOT_THIS                                         /* an adapter in the iPhone's place that takes this screen for the middle one. CarPlay is small until it connects anew; from then on it is told of one screen. An iPhone has its map as ever */
 };
 extern volatile int dim_state, dim_rate, dim_chip;
 extern volatile int carplay_route;                     /* who guides a route: 0 nobody, 1 the iPhone, 2 the car's own navigation. Only one can: the one that starts ends the other's */

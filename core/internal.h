@@ -30,6 +30,7 @@ HANDLE dipo_process(void);
 extern u32 dipo_ui;                                    /* see places.ui */
 int has_mark(const wchar_t *name);                     /* a file of that name in data */
 void keep_mark(const wchar_t *name, int on);
+u32 noted(const wchar_t *name, u32 v);                 /* a number in data. v: it is written; 0: gives what is there, or 0 */
 void map_mark(int rate);                               /* remembers it for the next start; 0: off */
 void map_asking(int on);                               /* the same while an iPhone is asked for a whole picture of the map */
 void carplay_rate(void);                               /* way->fps() gives another number now: for the iPhone's next connection */
@@ -38,7 +39,10 @@ void map_trying(int on);                               /* a mark while an iPhone
 
 /* ---- map.c ---- */
 void map_beat(u32 now, int session);                   /* on carplay.c's thread */
+void map_leave(void);                                  /* the app ends: no further iPhone is asked for a map */
 void map_gone(void);
+void map_iphone(void);                                 /* the one that is connected waits to be asked for its screen */
+void map_middle(int w, int h);                         /* the size of the middle screen's pictures, when a stream begins */
 void map_was_on(int rate);
 int map_gap(void);                                     /* ms from one picture on the driver display to the next, at least */
 void dim_watch(u32 came, u32 decoded, u32 drawn);      /* how the middle screen does, each a second */
