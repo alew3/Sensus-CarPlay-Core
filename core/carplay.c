@@ -35,7 +35,7 @@ static unsigned drawn(void) { return screen_drawn; }
  * that, DiPO.exe still comes to it, and then waits for our second signal for ever: there is no CarPlay any more until the unit is restarted. */
 enum { END_ROUNDS = 300 };
 /* video.c and screen.c: an IHU 3.2. It stands here for the compiler to see what is in it, see run() */
-static const picture_way video_way = { 0, 15, 3000, 0, END_ROUNDS, video_start, video_push, video_room, video_stop, video_closed, drawn, 0, 0, 0, 0, 0, 0, 0, 0 };
+static const picture_way video_way = { 0, 15, 3000, 0, END_ROUNDS, video_start, video_push, video_room, video_stop, video_closed, drawn, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
 static const picture_way *its_way = &video_way;        /* the one of the unit that runs */
 static const u32 unit_size[6] = { 748, 480, 134, 86, 8, 60 };
 static u32 our_size[6] = { FULL_W, FULL_H, 134, 153, 8, 60 };      /* 748 pixels are 134 mm. The last one becomes places.fps */
@@ -159,6 +159,7 @@ static int known(void)
   if (its->under && !may_under) { LOGE("[car] its picture lies under the window, and this app's page is not made for that. Nothing is changed"); return LINK_OTHER; }
   build = b; dipo_ui = b->ui; our_size[5] = b->fps; its_way = its;
   if (its->found) its->found();
+  if (its->fps) our_size[5] = its->fps();
   carplay_plane = its->under;
   return LINK_READY;
 }
@@ -279,7 +280,8 @@ static int phase;                                      /* see turn_to() */
  * settings only scale touches, so they have to be what the connected iPhone has. */
 static int size_in(const u32 *v, int n)                /* 1: ours, 0: the unit's, -1: neither */
 {
-  return !memcmp(v, our_size, 4u * (u32)n) ? 1 : !memcmp(v, unit_size, 4u * (u32)n) ? 0 : -1;
+  if (!memcmp(v, our_size, 4u * (u32)(n < 5 ? n : 5)) && (n < 6 || v[5] == our_size[5] || (its_way->fps && (v[5] == 30 || v[5] == 60)))) return 1;      /* another version, or this one before it changed its mind, may have asked for another number */
+  return !memcmp(v, unit_size, 4u * (u32)n) ? 0 : -1;
 }
 /* the two places themselves. Nothing here waits for the log: carplay_crashed() comes here too */
 static int write_settings(u32 at, const u32 *to) { return poke(at, to, sizeof our_size); }
@@ -320,12 +322,12 @@ static int sizes(void)                                 /* does what the page has
     return -1;
   }
   if (wish) {
-    if (is.told && next != (wish > 0) && !set_told(wish > 0)) return -1;
+    if (is.told && (next != (wish > 0) || (wish > 0 && its_way->fps && word(is.told + 0x10) != our_size[5])) && !set_told(wish > 0)) return -1;
     if (is.told || is.session <= 1) new_size = 0;      /* or the first iPhone is just connecting: once more when it is noted down */
     next = wish > 0;
   }
   int to = alone ? next : carplay_w != FULL_W ? has : carplay_h == FULL_H ? 1 : carplay_h == (int)unit_size[1] ? 0 : has;
-  if (to != has && !set_settings(to)) return -1;
+  if ((to != has || (to && v[5] != our_size[5])) && !set_settings(to)) return -1;
   return to ? next ? 2 : 3 : next ? 1 : 0;
 }
 
@@ -658,6 +660,7 @@ IN_RUN void show_picture(const picture_way *way, u32 n, u32 now)
   h264_take(&i, picture, n);
   if (!i.starts || i.bad) { if (odd++ < 5) { char h[80]; LOGE("[ring] %u bytes that are no H.264: %s", n, hex_text(h, sizeof h, picture, n, 16)); } return; }
   count.pictures++; count.bytes += n; came = now;
+  if (way->under) trace(PATH_CAME);
   if (n > count.most) count.most = n;
   if (way->under && is.status == SAID_CAMERA) return;      /* nothing is opened beside the camera there: it has the same video surface */
   if (i.sps) {
@@ -691,8 +694,9 @@ IN_RUN void read_ring(const picture_way *way, u32 now)
   if (!begun) {                                        /* the unit's player goes first: it gets its decoder before we ask for one */
     was_behind = behind;
     if (behind && !first_seen) { first_seen = now; got_moved = now; LOG("[ring] something comes"); }
-    if (!first_seen || now - first_seen < 2000) return;
-    LOG("[ring] the unit's player has taken nothing for two seconds");
+    /* on a 3.0 that player is ended for our picture anyway, and at 60 a second the ring is full before the two seconds are over */
+    if (!first_seen || (now - first_seen < 2000 && !(way->under && ring->used > RING / 4 * 3))) return;
+    LOG("[ring] the unit's player has taken nothing for %u ms", now - first_seen);
     begun = 1;
   }
   while (way->room() > 1) {
@@ -707,7 +711,7 @@ IN_RUN void read_ring(const picture_way *way, u32 now)
     if ((ring->put - at + RING) % RING < behind) { LOGE("[ring] overtaken by the writer while reading"); at = ring->put; lost = 1; break; }
     behind = (ring->put - next + RING) % RING;
     at = next;
-    if (n != 8) show_picture(way, n, now);
+    if (n != 8) show_picture(way, n, now); else if (way->under) trace_stamp(picture);
   }
   was_behind = (ring->put - at + RING) % RING;
   if (ring->used > RING / 2 && now - got_moved > (way->under && (count.freed || way->alone()) ? way->again_ms : IDLE_MS) && was_behind < RING / 4 && locked(ring_lock, 20)) {
@@ -956,6 +960,7 @@ IN_RUN int run(const picture_way *way, u32 looked)
     if (ending) return 1;
     if (now - listed > 2000) { listed = now; programs(); }
     int go = full && wanted && (full == PLACE_FULL || !way->under), once_more = 0;
+    if (way->under) trace_watch(now, 0);
     if (phase && way->under) { way->round(0); place_under(); }
     int news = phase >= OURS && menu_news(now);
     if (news || now - looked >= (phase ? 40u : 250u)) {
@@ -1089,6 +1094,7 @@ static DWORD worker(void *unused)
   }
   /* the unit's own CarPlay page comes next, perhaps: it needs the unit's size */
   if (ready) put_back();
+  if (its_way->under) trace_watch(GetTickCount(), 1);
   map_end();
   if (phase >= WAITING) end_live(LIVE_NO);
   ending = 2;                                          /* not before: carplay_end() then waits for the decoder, which end_live() stops */
@@ -1163,6 +1169,7 @@ static DWORD fingers(void *unused)
     }
     before = whole(t[n - 1].time); named_at = now; done = presses; waits = 0;
     if (!named++) log_sync();
+    if (carplay_plane) trace(PATH_FINGER);
     /* shortcut: of a touch during which the 16 bits begin anew, what came after that and before this call is left out; matters once in thousands */
     int e = name_finger(1, &t[from].finger, t[from].time);
     /* not where it was: other apps can read the log, and places on a keyboard are what was typed */
@@ -1173,6 +1180,7 @@ static DWORD fingers(void *unused)
 
 void carplay_start(void) { lock_init(&placing); pieces_init(); map_remembered(); first_size(); thread_start("carplay", worker, 0, 128 * 1024, 249); thread_start("fingers", fingers, 0, 0, 249); }
 void carplay_resize(void) { left_alone = 0; new_size = 1; }
+void carplay_rate(void) { our_size[5] = its_way->fps(); if (!ending && !theirs && (carplay_size == 1 || carplay_size == 2)) new_size = 1; }      /* only if the large size is wanted at all, and not while the car's own CarPlay is in use */
 void carplay_show(int on) { if (on && carplay_live < 0) carplay_live = LIVE_NO; wanted = on; }
 void carplay_on(int place) { full = place; place_under(); }
 void carplay_under(void) { may_under = 1; }

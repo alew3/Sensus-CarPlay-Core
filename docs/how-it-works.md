@@ -198,7 +198,7 @@ found in one car with an IHU 3.0, with a custom test app, in December 2026, and 
 | "Something else is on the screen" | 6 | 4. It drops larger numbers |
 | The screen is the phone's | owner 3 and 4 | owner 2 as well |
 | What the iPhone is told | one place, for all | an entry in a list for each connection, but the first one counts: `told_first()` |
-| Pictures asked for | 60 a second | 30 a second |
+| Pictures asked for | 60 a second | 60 a second, or 30: see [below](#60-pictures-a-second) |
 | The screen is lent to the camera or a call | owner 1 and 2 | owner 1 |
 | After an iPhone has connected | asked once its first word has come | asked after a second |
 
@@ -269,6 +269,33 @@ gives the screen back in that same moment it can still be lost; then the display
 **The radio.** With `AudioPriority = 0` (media) in `app.conf` the radio goes silent as soon as the app is opened. With 1 (other), as in the example, it goes on, and
 a phone call over CarPlay works all the same. Both were seen in a car with an IHU 3.0.
 
+### 60 pictures a second
+
+As the unit joins the two filters, the decoder's thread gives each picture to the renderer and waits until it is on the screen. Decoding took about 8 ms in a car and drawing about 13, and
+the renderer waits for the screen's next refresh: so each picture took two refreshes, and 30 a second was the most. When more came, only 12 to 29 were shown.
+
+So a thread of its own draws (`drawer()` in [core/graph30.c](../core/graph30.c)). Our pin only lays a picture down, and the decoder goes on; a newer picture takes the place of one that still waits.
+The decoder's pictures are addresses in its own memory, which stay valid for as long as later pictures build on them. So this is only done if the stream says that three or more are kept (an iPhone says 4)
+and that each one is needed. mazzarin worked this out for [Mjolnir](https://github.com/mazzarin/sensus-apps), and saw in one car with an IHU 3.0:
+
+| Asked for | While something was scrolled |
+|---|---|
+| 60, with the thread | 51 to 59 came, about 30 were shown |
+| 30, with the thread | 25 came, and all were shown |
+| 60, a map that moves | 31 to 36 came, and all were shown |
+
+Why no more than about 30 are shown while something is scrolled is not known. Waiting a little before each picture did not help.
+
+**It is tried first, and given up if it does not go well** ([core/plane.c](../core/plane.c)). `data\draw-try` is there until it has gone well for 20 seconds, once. If a start finds it, that run does without, and after the
+second time all later ones do (`data\draw-old`). It is also given up if the filters fail in that time, if the pictures pile up in front of the decoder for 10 seconds, or if the decoder has to wait for each
+picture. Then the iPhone is asked for 30 from its next connection on, and the decoder draws as before. **The code in this core has only been tested on a PC.**
+
+An iPhone that was told 30 by an earlier version keeps that until it is connected again.
+
+**What to look at in a log.** [core/trace.c](../core/trace.c) keeps the way of each picture in memory: come, into the decoder, out of it, begun to be drawn, on the screen. The roughest and the smoothest four
+seconds in which something was scrolled go into the log as `[path]`, once nothing moves any more, 20 pairs at most. There are only times in it, no pictures and no places of touches. `python tests/path.py LOG` reads them, and
+those of Mjolnir too: so the two apps can be compared in the same car.
+
 ### Connecting once more without unplugging
 
 An iPhone that was connected before the app was opened has the size 748 × 480 and keeps it until it is unplugged once. `DipoClient.dll` has a function that ends a session and one that
@@ -297,7 +324,7 @@ An iPhone that has gone silent stays so: a further try did not help, also not wi
 ### Not known
 
 * How this core does with the reversing camera, with a call, and over hours. A custom test app did well with all three.
-* Whether it keeps up with 60 pictures a second.
+* Why only about 30 pictures a second are shown while something is scrolled, see [above](#60-pictures-a-second).
 * Whether another IHU 3.0 behaves the same. This was one car.
 * In which mode the camera leaves the display if the app ends while the camera is on. Should it be the picture's mode, nothing puts the old one back until the head unit restarts.
 

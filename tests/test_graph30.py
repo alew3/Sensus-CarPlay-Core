@@ -40,12 +40,13 @@ def run(command, stop=lambda: None):
         return 1, ran.communicate()[0] + "\nstopped: not done after %d s" % MOST_SECONDS
 
 
+RUNS = [], ["drawing"], ["first"]      # all of graph30.c but its thread that draws; that thread; the first picture after the program's start, with plane.c
 QEMU = ["qemu-arm", "-cpu", "cortex-a9"]
 
 
 def both(command):
-    """all of graph30.c, and in a run of its own the first picture after the program's start, with plane.c"""
-    done = [run(command), run(command + ["first"])]
+    """RUNS, beside each other"""
+    with ThreadPoolExecutor() as pool: done = list(pool.map(lambda more: run(command + more), RUNS))
     return max(abs(d[0]) for d in done), "".join(d[1] for d in done)
 
 
@@ -58,7 +59,7 @@ def on_linux(name, in_container):
     image, container = "carplay-core-graph30:" + name, "carplay-core-graph30-%s-%d" % (name, os.getpid())
     subprocess.run(["docker", "import", "-", image], input=tar.getvalue(), check=True, capture_output=True)
     stop = lambda: subprocess.run(["docker", "kill", container], capture_output=True)
-    done = [run(["docker", "run", "--rm", "--name", container, "--network", "none", image, "/test", *more], stop) for more in ([], ["first"])]
+    done = [run(["docker", "run", "--rm", "--name", container, "--network", "none", image, "/test", *more], stop) for more in RUNS]
     return max(abs(d[0]) for d in done), "".join(d[1] for d in done)
 
 

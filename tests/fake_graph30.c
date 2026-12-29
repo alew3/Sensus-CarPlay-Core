@@ -5,7 +5,7 @@
 #include "graph30.h"
 
 enum { BOX_AT = 0x71000000 };
-enum { OPEN = 1, GIVE, CLOSE, STATE, SHOWN, ALONE, WAITING, ROOM, WANTS_KEY, PLACE, TIDY, COVERED, CHECK, END, EXPECT, ANEW };      /* as in Plane.CALLS */
+enum { OPEN = 1, GIVE, CLOSE, STATE, SHOWN, ALONE, WAITING, ROOM, WANTS_KEY, PLACE, TIDY, COVERED, CHECK, END, EXPECT, ANEW, APART, IN_TURN };      /* as in Plane.CALLS */
 typedef struct { int answer, a[6], what; } box;
 
 static int ask(int what, int a, int b, int c, int d, int e, int f)
@@ -31,4 +31,7 @@ int graph30_covered(void) { return ask(COVERED, 0, 0, 0, 0, 0, 0); }
 void graph30_check(void) { if (ask(CHECK, 0, 0, 0, 0, 0, 0)) carplay_rejoin(0); }      /* 1: a story of an app that does not ask for it */
 int graph30_end(void) { return ask(END, 0, 0, 0, 0, 0, 0); }
 void graph30_expect(int w, int h) { ask(EXPECT, w, h, 0, 0, 0, 0); }
+volatile int graph30_own_drawing = 1;
+int graph30_apart(void) { return graph30_own_drawing && ask(APART, 0, 0, 0, 0, 0, 0); }
+int graph30_in_turn(void) { return ask(IN_TURN, 0, 0, 0, 0, 0, 0); }
 void graph30_anew(void) { ask(ANEW, 0, 0, 0, 0, 0, 0); }

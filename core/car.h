@@ -19,7 +19,7 @@ typedef struct {
   u32 settings, told;                                  /* see client */
   u32 other;                                           /* how the menu says that something else is on the screen, see SAID_OTHER */
   u32 phone;                                           /* the screen is the phone's from this owner on */
-  u32 fps;                                             /* what the iPhone is asked for */
+  u32 fps;                                             /* what the iPhone is asked for, if its way does not say it: picture_way.fps */
   const car *kind;
 } places;
 

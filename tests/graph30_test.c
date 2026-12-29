@@ -23,14 +23,37 @@ void log_line(int level, const char *f, ...)
   va_start(a, f); vsnprintf(t, sizeof t, f, a); va_end(a);
   if (strlen(said) + strlen(t) + 2 < sizeof said) { strcat(said, t); strcat(said, "\n"); }
 }
+static char path[1 << 14];                             /* what trace.c would be told */
+void trace(int what) { size_t n = strlen(path); if (n + 2 < sizeof path) { path[n] = "cioxdsfwlL"[what]; path[n + 1] = 0; } }
 static size_t synced;                                 /* how much of `said` was on the disk */
 void log_sync(void) { synced = strlen(said); }
 int fmt(char *out, int cap, const char *f, ...) { va_list a; va_start(a, f); int n = vsnprintf(out, (size_t)cap, f, a); va_end(a); return n; }
 static int blocks;
 void *ihu_alloc(size_t n) { InterlockedIncrement((LONG *)&blocks); return calloc(1, n); }
 void ihu_free(void *p) { InterlockedDecrement((LONG *)&blocks); free(p); }
-static DWORD WINAPI thread_door(void *p) { return ((DWORD (*)(void *))p)(0); }
-HANDLE thread_start(const char *name, DWORD (*fn)(void *), void *arg, DWORD stack, int priority) { DWORD id; (void)name; (void)arg; (void)priority; return CreateThread(0, stack, thread_door, (void *)fn, 0, &id); }
+
+static volatile LONG drawers;                          /* threads that draw, now */
+static int no_drawer, late_drawer;                     /* it cannot be started; it begins so many ms later */
+typedef struct { DWORD (*fn)(void *); void *arg; int draws; } begun;
+static DWORD WINAPI thread_door(void *p)
+{
+  begun b = *(begun *)p;
+  free(p);
+  if (b.draws && late_drawer) Sleep((DWORD)late_drawer);
+  DWORD r = b.fn(b.arg);
+  if (b.draws) InterlockedDecrement(&drawers);
+  return r;
+}
+HANDLE thread_start(const char *name, DWORD (*fn)(void *), void *arg, DWORD stack, int priority)
+{
+  DWORD id;
+  begun *b = malloc(sizeof *b);
+  (void)priority;
+  b->fn = fn; b->arg = arg; b->draws = !strcmp(name, "drawing");
+  if (b->draws && no_drawer) { free(b); return 0; }
+  if (b->draws) InterlockedIncrement(&drawers);
+  return CreateThread(0, stack, thread_door, b, 0, &id);
+}
 
 /* the one file: LEFT_OPEN */
 static int file_there, file_word;
@@ -65,7 +88,10 @@ typedef struct thing { void **vt; int kind, refs, at; } thing;
 static thing things[KINDS];
 static struct {
   int com, made, offer_w, join, only_true, silent, stubborn, second, stops, stop_hangs, slow, unsynced, leak_events, hang, runs[2], style, dest[4], shape[2], told_w, got, in_w, in_h, bad_stream, order_bad;
-  u32 address, last;
+  int keeps_ms, steps, numbered, back, both, none_free, most_out;     /* each picture lies elsewhere; older ones after newer ones, two at once, no sample free; samples out at most */
+  int read_late;                                       /* the decoder was stopped while a thread that it does not know of read its picture, or held one */
+  volatile int stuck, in_renderer;                     /* the renderer does not come back; so many are in it */
+  u32 address, last, first;
   void *relay, *relay_mem;
   HANDLE events, player;                               /* player: the unit's own one, which has the decoder and the renderer while this is there */
 } W;
@@ -81,6 +107,8 @@ static u32 p_stop(void *o)
   return 0;
 }
 static u32 picture_address = 0x40000000;
+static struct { thing t; u32 word, was; } sample[4];   /* the decoder's: four, as in the unit's file */
+static int samples_out(void) { int n = 0; for (int i = 0; i < 4; i++) n += sample[i].t.refs != 0; return n; }
 static thing *of(int kind) { things[kind].kind = kind; return &things[kind]; }
 static hr query(thing *o, const guid *g, void **out)
 {
@@ -96,35 +124,39 @@ static hr query(thing *o, const guid *g, void **out)
   t->refs++;
   return 0;
 }
-static hr decode(void *sample)
+enum { STEP_BYTES = 0x1000 };
+static hr decode(void *given)
 {
-  u8 *d = 0; int n = M(sample, 11)(sample), key = !M(sample, 7)(sample);
-  static u32 word;
-  M(sample, 3, u8 **)(sample, &d);
+  u8 *d = 0; int n = M(given, 11)(given), key = !M(given, 7)(given), i;
+  M(given, 3, u8 **)(given, &d);
   for (int at = 0; at < n; ) { u32 k = (u32)d[at] << 24 | d[at + 1] << 16 | d[at + 2] << 8 | d[at + 3]; if (!k || at + 4 + (int)k > n) { W.bad_stream++; return 0; } at += 4 + (int)k; }
   if (!W.got && (!key || (d[4] & 31) != 7)) W.order_bad++;     /* the first one must be whole, with the stream's settings in front */
   W.got++;
   if (W.runs[0] != 2 || W.runs[1] != 2) { W.order_bad++; return 0; }
   if (W.silent) return 0;
   if (W.slow) Sleep((DWORD)W.slow);
-  word = picture_address;
-  of(OUT_SAMPLE)->at = (int)&word;
-  hr r = M(W.relay_mem, 6, void *)(W.relay_mem, of(OUT_SAMPLE));
-  if (word != picture_address) W.order_bad++;                   /* the address must be as it was afterwards */
+  for (;; W.none_free++, Sleep(1)) { for (i = 0; i < 4 && sample[i].t.refs; i++) ; if (i < 4) break; }
+  sample[i].t.vt = things[OUT_SAMPLE].vt; sample[i].t.kind = OUT_SAMPLE; sample[i].t.at = i;
+  sample[i].word = sample[i].was = picture_address + (u32)(W.steps ? W.numbered++ * STEP_BYTES : 0);
+  ADD(sample[i].t.refs, 1);
+  int out = samples_out(); if (out > W.most_out) W.most_out = out;
+  hr r = M(W.relay_mem, 6, void *)(W.relay_mem, &sample[i].t);
+  M(&sample[i].t, 2)(&sample[i].t);
   return r;
 }
 static int method(thing *o, int i, int a, int b, int c, int d)
 {
   if (i == 0) return query(o, (const guid *)a, (void **)b);
-  if (i == 1) return ++o->refs;
-  if (i == 2) return --o->refs;
+  if (i == 1) return ADD(o->refs, 1);
+  if (i == 2 && o->kind == OUT_SAMPLE && o->refs == 1 && sample[o->at].word != sample[o->at].was) W.order_bad++;     /* the address must be as it was afterwards */
+  if (i == 2) return ADD(o->refs, -1);
   if ((o->kind == DEC || o->kind == REN) && (i == 5 || i == 6) && synced != strlen(said)) W.unsynced++;     /* a step is on the disk before it is taken */
   if (W.player && (o->kind == DEC || o->kind == REN) && (i == 5 || i == 6)) W.order_bad++;     /* never run beside the unit's own player */
   switch (o->kind * 100 + i) {
   case GRAPH * 100 + 3: called("add %d;", ((thing *)a)->kind); ((thing *)a)->refs++; return 0;
   case GRAPH * 100 + 4: ((thing *)a)->refs--; return 0;
   case GRAPH * 100 + 9: return 0;
-  case DEC * 100 + 4: case REN * 100 + 4: W.runs[o->kind - DEC] = 0; called("stop %d;", o->kind); return 0;
+  case DEC * 100 + 4: case REN * 100 + 4: if (o->kind == DEC && apart && (W.in_renderer || waiting)) W.read_late++; W.runs[o->kind - DEC] = 0; called("stop %d;", o->kind); return 0;
   case DEC * 100 + 5: case REN * 100 + 5: if (W.hang == o->kind) Sleep(INFINITE); W.runs[o->kind - DEC] = 1; called("pause %d;", o->kind); return 0;
   case DEC * 100 + 6: case REN * 100 + 6: W.runs[o->kind - DEC] = 2; called("run %d;", o->kind); return 0;
   case DEC * 100 + 10: case REN * 100 + 10: of(ENUM)->at = o->kind == DEC ? DEC_IN : REN_IN; of(ENUM)->refs++; *(void **)a = of(ENUM); return 0;
@@ -161,8 +193,14 @@ static int method(thing *o, int i, int a, int b, int c, int d)
   case REN_MEM * 100 + 6: {
     u8 *p = 0; M((void *)a, 3, u8 **)((void *)a, &p);
     if (the_mode != 12 || W.runs[1] != 2) W.order_bad++;         /* never a picture while the plane is not ours */
-    W.address = *(u32 *)p; W.last++; return 0; }
-  case OUT_SAMPLE * 100 + 3: *(void **)a = (void *)o->at; return 0;
+    if (ADD(W.in_renderer, 1) != 1) W.both++;
+    if (W.steps && *(u32 *)p < W.address) W.back++;
+    if (!W.last) W.first = *(u32 *)p;
+    W.address = *(u32 *)p; W.last++; if (W.keeps_ms) Sleep((u32)W.keeps_ms);
+    while (W.stuck) Sleep(5);
+    ADD(W.in_renderer, -1);
+    return 0; }
+  case OUT_SAMPLE * 100 + 3: *(void **)a = &sample[o->at].word; return 0;
   case OUT_SAMPLE * 100 + 11: return 4;
   }
   printf("FAIL  a method nobody is known to use: kind %d, number %d\n", o->kind, i); fails++;
@@ -204,15 +242,17 @@ void *fake_function(HANDLE dll, const wchar_t *name)
 static u8 stream[4096]; static int bit_at;
 static void put(u32 v, int n) { while (n--) { if (v >> n & 1) stream[bit_at >> 3] |= (u8)(0x80 >> (bit_at & 7)); bit_at++; } }
 static void put_ue(u32 v) { int n = 0; v++; while (v >> (n + 1)) n++; put(0, n); put(v, n + 1); }
+static u32 keeps = 4;                                  /* so many pictures are kept for later ones, as an iPhone says it */
 static int settings_of(int w, int h)                   /* start code, the settings for w x h, start code, the second settings */
 {
   memset(stream, 0, sizeof stream); stream[3] = 1; bit_at = 32;
-  put(0x67, 8); put(66, 8); put(0, 8); put(31, 8); put_ue(0); put_ue(0); put_ue(0); put_ue(0); put_ue(1); put(0, 1); put_ue((u32)(w + 15) / 16 - 1); put_ue((u32)(h + 15) / 16 - 1); put(1, 1); put(1, 1); put(0, 1); put(0, 1); put(1, 1);
+  put(0x67, 8); put(66, 8); put(0, 8); put(31, 8); put_ue(0); put_ue(0); put_ue(0); put_ue(0); put_ue(keeps); put(0, 1); put_ue((u32)(w + 15) / 16 - 1); put_ue((u32)(h + 15) / 16 - 1); put(1, 1); put(1, 1); put(0, 1); put(0, 1); put(1, 1);
   int n = (bit_at + 7) / 8;
   memcpy(stream + n, "\0\0\0\1\x68\xCE\x38\x80", 8);
   return n + 8;
 }
-static void picture(int whole) { u8 p[300] = { 0, 0, 0, 1, (u8)(whole ? 0x65 : 0x41), 0x88 }; memset(p + 6, 0x5A, sizeof p - 6); graph30_give(p, sizeof p); }
+static void picture_of(int kind) { u8 p[300] = { 0, 0, 0, 1, (u8)kind, 0x88 }; memset(p + 6, 0x5A, sizeof p - 6); graph30_give(p, sizeof p); }
+static void picture(int whole) { picture_of(whole ? 0x65 : 0x41); }
 static int until(volatile int *what, int is_, int ms) { for (int t = 0; t < ms && *what != is_; t += 5) Sleep(5); return *what == is_; }
 static int until_state(int s, int ms) { for (int t = 0; t < ms && graph30_state() != s; t += 5) Sleep(5); return graph30_state() == s; }
 static int refs(void) { int n = 0; for (int i = 1; i < KINDS; i++) if (i != OUT_SAMPLE) n += things[i].refs; return n; }
@@ -230,6 +270,69 @@ static DWORD WINAPI hold_renderer_lock(void *unused)
   WaitForSingleObject(pm_release, INFINITE);
   ReleaseMutex(pm);
   return 0;
+}
+
+#define CARPLAY() graph30_open(748, 856, 0, 748, 748, 856)
+#define PLACE() graph30_place(10, 56, 748, 856)
+#define SHOWN() (CARPLAY(), PLACE(), n = settings_of(748, 856), graph30_give(stream, (u32)n), picture(1), until_state(G30_PICTURE, 3000))
+#define GIVEN(x) (picture_address + (u32)((x) - 1) * STEP_BYTES)
+#define ALL_BACK() (!samples_out() && !refs() && !W.com && !drawers && !waiting && !inside && !drawing)
+
+static int one_waits(int ms)                           /* one is being drawn, for so long, and a newer one waits */
+{
+  W.keeps_ms = ms;
+  picture(0); if (!until(&W.in_renderer, 1, 1000)) return 0;
+  picture(0); picture(0); return until((volatile int *)&I.decoded, 4, 1000) && waiting && W.in_renderer;
+}
+
+static void own_thread(void)
+{
+  int n;
+  /* 7: drawing on a thread of its own */
+  fresh(); W.steps = 1; check("the picture comes up", SHOWN() && drawers == 1 && !graph30_in_turn() && graph30_apart());
+  until(&drawing, 0, 500); *path = 0; picture(0); until((volatile int *)&I.drawn, 2, 1000); Sleep(30); check("the way of a picture is told step by step", !strcmp(path, "iods"));
+  graph30_close(); fresh(); W.steps = 1; SHOWN(); until(&drawing, 0, 500); W.keeps_ms = 40;
+  DWORD began = GetTickCount(); for (int i = 0; i < 20; i++) { picture(0); Sleep(4); } until((volatile int *)&I.decoded, 21, 3000); began = GetTickCount() - began;
+  check("the decoder does not wait for the renderer", I.decoded == 21 && began < 20 * 40 / 2 && !W.none_free);
+  until(&drawing, 0, 500); Sleep(120);
+  check("a newer picture takes the place of the one that waits, and the last one is drawn for sure", I.drawn >= 3 && I.drawn < 14 && W.last == I.drawn && W.address == GIVEN(21) && !W.back);
+  check("never two in the renderer at once, and one sample is always left for the decoder", !W.both && W.most_out <= 3 && !W.order_bad);
+  check("closes: the thread has ended, all is given back", graph30_close() && ALL_BACK() && the_mode == 2);
+  check("what was drawn is still known", graph30_apart()); check("an opening that fails at once has nothing to do with that", !graph30_open(8, 8, 0, 8, 748, 856) && graph30_state() == G30_FAILED && !graph30_apart()); state = G30_NONE;
+  fresh(); W.steps = 1; late_drawer = 150; CARPLAY(); PLACE(); graph30_give(stream, (u32)n); picture(1); for (int i = 0; i < 4; i++) picture(0);
+  check("the first picture is drawn, however late the thread is: it may carry a new type", until_state(G30_PICTURE, 3000) && W.first == GIVEN(1)); late_drawer = 0; Sleep(60); check("and all is given back", graph30_close() && ALL_BACK());
+  fresh(); W.steps = 1; SHOWN(); int both = one_waits(200), before = (int)W.last;
+  began = GetTickCount(); check("closed while one is drawn and one waits: the first is waited for, the other is not drawn any more", both && graph30_close() && (int)W.last == before && !W.in_renderer && !W.order_bad && !W.read_late && GetTickCount() - began < 1000 && !strstr(said, "still on its way") && ALL_BACK());
+  fresh(); W.steps = 1; SHOWN(); both = one_waits(200); calls[0] = 0; the_mode = 7;
+  check("the camera comes while one is drawn and one waits: the filters are let go", both && until_state(G30_READY, 1000) && until(&file_there, 0, 1000) && !refs() && !samples_out() && !drawers && graph30_covered() && !W.read_late && !strcmp(calls, "stop 3;stop 2;") && !strstr(said, "still on its way"));
+  the_mode = 2; graph30_tidy(); W.keeps_ms = 0; check("and afterwards it is there again, with a new thread", SHOWN() && drawers == 1 && graph30_close() && ALL_BACK());
+  fresh(); W.steps = 1; SHOWN(); both = one_waits(200); before = (int)W.last; graph30_place(0, 0, 0, 0); until((volatile int *)&the_mode, 2, 1000); Sleep(250); PLACE(); Sleep(250);
+  check("its place is gone while one is drawn and one waits, and comes back: that one is not drawn any more", both && (int)W.last == before && !waiting && !samples_out()); picture(1); check("it goes on with a whole picture", until_state(G30_PICTURE, 2000) && !W.order_bad && !W.both && graph30_close() && ALL_BACK());
+
+  keeps = LEAST_REFS - 1; fresh(); W.steps = 1; SHOWN(); W.keeps_ms = 20; for (int i = 0; i < 6; i++) { picture(0); until((volatile int *)&whole, 0, 500); }
+  check("a stream that keeps too few pictures: each one is waited for, as before", graph30_in_turn() && until((volatile int *)&I.drawn, 7, 1000) && I.decoded == 7 && !W.both && W.most_out == 1 && strstr(said, "that 2 pictures are kept") && graph30_close() && ALL_BACK()); keeps = 4;
+  fresh(); W.steps = 1; SHOWN(); check("until one comes that no later one needs", !graph30_in_turn()); W.keeps_ms = 20; for (int i = 0; i < 6; i++) { picture_of(i & 1 ? 0x41 : 0x01); until((volatile int *)&whole, 0, 500); }
+  check("from then on it is so, too", graph30_in_turn() && until((volatile int *)&I.drawn, 7, 1000) && I.decoded == 7 && !W.both && strstr(said, "no later one needs") && graph30_close() && ALL_BACK());
+  fresh(); SHOWN(); check("the next stream is looked at anew", !graph30_in_turn() && graph30_close());
+  graph30_own_drawing = 0; fresh(); W.steps = 1; check("not wanted: there is no such thread, and the decoder draws itself", SHOWN() && !drawers && graph30_in_turn() && !graph30_apart()); W.keeps_ms = 20; for (int i = 0; i < 5; i++) { picture(0); until((volatile int *)&whole, 0, 500); }
+  check("each picture then", until((volatile int *)&I.drawn, 6, 1000) && W.most_out == 1 && !W.both && graph30_close() && ALL_BACK()); graph30_own_drawing = 1;
+  no_drawer = 1; fresh(); check("the thread cannot be started: the same", SHOWN() && !drawers && graph30_in_turn() && strstr(said, "no thread for the drawing") && graph30_close() && ALL_BACK()); no_drawer = 0;
+
+  fresh(); W.steps = 1; SHOWN(); calls[0] = 0; W.stuck = 1; picture(0); until(&W.in_renderer, 1, 1000);
+  check("the renderer does not come back, while the decoder goes on: that is noticed", until_state(G30_HUNG, STUCK_MS + 1500) && strstr(graph30_error(), "does not answer"));
+  graph30_close(); check("closing takes nothing away from under it, and says so", strstr(said, "still on its way") && !strstr(calls, "drop") && state != G30_PICTURE);
+  check("nor is the decoder stopped, whose memory it may be reading", strstr(calls, "stop 3;") && !strstr(calls, "stop 2;") && !W.read_late);
+  check("and nothing new is begun, which would wait for it without an end", CARPLAY() == 0 && strstr(said, "never come back") && graph30_state() >= G30_FAILED && !strstr(calls, "add"));
+  check("the program ends like that: it hears of it", !graph30_end()); ended = 0;
+  W.stuck = 0; check("when it does come back the thread ends", until((volatile int *)&drawers, 0, 2000) && !inside && !samples_out());
+  state = G30_NONE; check("but the decoder was never closed: it is left alone until the unit has restarted", file_there && CARPLAY() == -1 && !strstr(calls, "add"));
+  for (int i = 0; i < KINDS; i++) things[i].refs = 0;
+  state = G30_NONE; blocks = 0; file_there = left_behind = 0; the_mode = 2; fresh(); W.steps = 1; SHOWN(); calls[0] = 0; W.stuck = 1; picture(0); until(&W.in_renderer, 1, 1000); the_mode = 7;
+  check("the camera comes while the renderer does not come back: the picture steps aside, nothing is taken away from under it, and the file stays", until((volatile int *)&left_behind, 1, 3000) && !ours() && file_there && strstr(said, "still on its way") && !strstr(calls, "drop"));
+  W.stuck = 0; until((volatile int *)&drawers, 0, 2000); graph30_close(); check("it comes back later: the decoder was never closed all the same, so the file still stays", !inside && file_there);
+  for (int i = 0; i < KINDS; i++) things[i].refs = 0;
+  graph30_tidy(); been_up = 0; display = OFF;
+  state = G30_NONE; blocks = 0; file_there = left_behind = 0; the_mode = 2; fresh(); check("and the next one is as good as new", SHOWN() && graph30_state() == G30_PICTURE && drawers == 1 && graph30_close() && ALL_BACK());
 }
 
 /* core/plane.c on the real graph30.c, from the program's start on, in the order in which carplay.c's read_ring() uses the two: a picture is only taken
@@ -254,6 +357,17 @@ static DWORD WINAPI hold_renderer_lock(void *unused)
 #undef start
 #undef join
 volatile unsigned video_pictures;
+static char marks[200];                                /* the files in data: "name;" for each */
+static char *mark_at(const wchar_t *name) { static char t[40]; int n = 0; while (name[n]) t[n] = (char)name[n], n++; t[n++] = ';'; t[n] = 0; char *at = marks; while (*at && strncmp(at, t, (size_t)n)) at = strchr(at, ';') + 1; return *at ? at : 0; }
+int has_mark(const wchar_t *name) { return mark_at(name) != 0; }
+void keep_mark(const wchar_t *name, int on)
+{
+  char *at = mark_at(name);
+  if (!on && at) { char *next = strchr(at, ';') + 1; memmove(at, next, strlen(next) + 1); }
+  if (on && !at) { at = marks + strlen(marks); while (*name) *at++ = (char)*name++; *at++ = ';'; *at = 0; }
+}
+static int rate_asked;
+void carplay_rate(void) { rate_asked++; }
 volatile int video_failed;
 void touch_stack(int pages) { (void)pages; }
 static int from_ring(const u8 *p, u32 n, int begins)   /* 1: it could be taken */
@@ -263,22 +377,30 @@ static int from_ring(const u8 *p, u32 n, int begins)   /* 1: it could be taken *
   plane_way.push(p, n, 0, begins);
   return 1;
 }
+static int result(void)
+{
+  printf("%d checks, %d failed\n", checks, fails);
+  if (fails) printf("%s\n%s\n", calls, said);
+  return fails != 0;
+}
 static int first_picture(void)
 {
   u8 p[300] = { 0, 0, 0, 1, 0x65, 0x88 };
   memset(p + 6, 0x5A, sizeof p - 6);
   fresh();
   plane_way.found(); plane_way.round(1); plane_way.anew();
+  check("60 a second are asked for", plane_way.fps() == 60 && !*marks);
   for (int again = 0; again < 2; again++) {
     unsigned before = video_pictures;
     p[4] = 0x65;
     check(again ? "a second stream: there is room" : "the very first picture: there is room for it, though nothing has been made yet", from_ring(stream, (u32)settings_of(748, 856), 1) && from_ring(p, sizeof p, 0));
     p[4] = 0x41;
-    for (int i = 0; i < 200 && video_pictures < before + 5; i++) { Sleep(20); if (i < 10) from_ring(p, sizeof p, 0); plane_way.round(1); }
+    for (int i = 0; i < 200 && video_pictures < before + 5; i++) { Sleep(20); from_ring(p, sizeof p, 0); plane_way.round(1); }      /* on a busy PC a newer one may take the place of one that waits */
+    if (!again) check("while it is not known to go well there is a mark", !strcmp(marks, "draw-try;") && graph30_apart());
     check("and it is shown", video_pictures >= before + 5 && !video_failed && the_mode == 12);
     plane_way.stop(); plane_way.place(0, 0, 0, 0);
     for (int i = 0; i < 100 && shut_for != asked; i++) Sleep(20);
-    check("then the display is as it was", the_mode == 2 && !refs());
+    check("then the display is as it was, and the mark is gone", the_mode == 2 && !refs() && !*marks);
   }
   plane_way.closed(); check("the end", the_mode == 2 && !blocks && !file_there);
   printf("%d checks, %d failed\n", checks, fails);
@@ -288,9 +410,9 @@ static int first_picture(void)
 
 int main(int argc, char **argv)
 {
-  (void)argv;
   setvbuf(stdout, 0, _IONBF, 0);                       /* what was checked is seen even if the rest hangs */
-  if (argc > 1) return first_picture();                /* a run of its own: nothing may have been made before */
+  if (argc > 1 && !strcmp(argv[1], "drawing")) { own_thread(); return result(); }      /* runs of their own: they take some seconds */
+  if (argc > 1) return first_picture();                /* and here nothing may have been made before */
   int n;
 
   /* 0: the run before died with its picture up */
@@ -413,13 +535,13 @@ int main(int argc, char **argv)
   check("events that our own filters left behind do not keep us out", graph30_open(1280, 720, 320, 640, 748, 856) == 1 && strstr(said, "stay behind"));
   graph30_close(); CloseHandle(W.events); W.events = 0;
 
-  fresh(); up(); inside = 1;
+  fresh(); up(); ADD(inside, 1);                       /* added, as drawer() may still be counted in it */
   check("a picture is still on its way through the filters: they are not given back under it, and that is said", graph30_state() == G30_PICTURE && (graph30_close(), strstr(said, "still on its way")) && !strstr(calls, "drop"));
-  inside = 0; state = G30_NONE; blocks = 0; file_there = 0; the_mode = 2;
+  check("and the file stays, as the decoder is still open", file_there);
+  ADD(inside, -1); state = G30_NONE; blocks = 0; file_there = left_behind = 0; the_mode = 2;
 
   /* 6: CarPlay, 748 wide, with the unit's own player loaded, as DiPO.exe does before each stream */
 #define PLAYER() (W.player = CreateEventW(0, 0, 0, L"AVCDECResEvent"))
-#define CARPLAY() graph30_open(748, 856, 0, 748, 748, 856)
   fresh(); PLAYER();
   check("held is seen", graph30_held());
   check("the unit's own player is ended, then all of the picture joins", CARPLAY() == 1 && !W.player && W.stops == 2 && strstr(calls, "player stop;player stop;mode"));
@@ -471,9 +593,12 @@ int main(int argc, char **argv)
   check("a decoder that is fed and stays silent: given up, and said", until_state(G30_FAILED, SILENT_MS + 2000) && strstr(graph30_error(), "none comes out"));
   graph30_close(); fresh();
   check("the next try tells the true width", CARPLAY() == 1 && W.in_w == 748 && graph30_close());
+  filters = RUNNING; state = G30_READY; I.fed = up_fed + SILENT_FED; I.decoded = 1; gate = 0; watch(up_at + SILENT_MS + 1);
+  check("a picture that is just being taken away on another thread is no silent decoder", state == G30_READY);
+  gate = 1; watch(up_at + SILENT_MS + 1); check("and one that stays is", state == G30_FAILED); filters = JOINED; state = G30_NONE; gate = 0;
 
   /* a slow opening leaves seconds of pictures waiting */
-  fresh(); W.slow = 35;
+  graph30_own_drawing = 0; fresh(); W.slow = 35;
   CARPLAY(); n = settings_of(748, 856); graph30_give(stream, (u32)n); picture(1);
   for (int i = 0; i < 200; i++) picture(0);
   graph30_place(10, 56, 748, 856);
@@ -481,6 +606,8 @@ int main(int argc, char **argv)
   Sleep(1200);
   check("and some of those that follow, while it catches up", I.drawn >= 3 && I.drawn < I.decoded / 4 && whole > BEHIND && graph30_state() == G30_PICTURE);
   check("letting go is on the disk before it is done", graph30_close() && !W.unsynced && strstr(said, "[step] letting the filters go"));
+  graph30_own_drawing = 1; fresh(); W.steps = 1; W.keeps_ms = 25; W.slow = 4; CARPLAY(); graph30_give(stream, (u32)n); picture(1); for (int i = 0; i < 200; i++) picture(0);
+  PLACE(); check("the same with a thread that draws: nobody waits for the renderer, and the picture is up to date soon", until_state(G30_PICTURE, 1000) && until((volatile int *)&I.decoded, 201, 5000) && I.drawn > 18 && I.drawn < 100 && (Sleep(100), W.address == GIVEN(201)) && !W.both && !W.order_bad && graph30_close() && ALL_BACK());
 
   /* the queue takes pictures before the filters are there, and while those of the last stream are still in use */
   fresh(); graph30_expect(748, 856); n = settings_of(748, 856); graph30_give(stream, (u32)n); picture(1); picture(0); picture(0);

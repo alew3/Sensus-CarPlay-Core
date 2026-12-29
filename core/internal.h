@@ -15,6 +15,14 @@ HANDLE dll_load(const char *name);
 extern void *(*copy_fast)(void *, const void *, size_t);    /* the unit's own memcpy */
 void touch_stack(int pages);                           /* before a function with large frames runs on a thread */
 
+/* ---- trace.c: the way of each picture on an IHU 3.0, for the log ---- */
+enum { PATH_CAME, PATH_IN, PATH_OUT, PATH_SKIPPED, PATH_DRAW, PATH_SEEN, PATH_FINGER, PATH_WINDOW, PATH_DISK, PATH_DISK_DONE };      /* it has come from the iPhone; gone into the
+                                                        * decoder; come out of it; made way for a newer one; is drawn; is on the screen. A finger; Mjolnir's own window is drawn; the log is written to the disk */
+void trace(int what);                                  /* from any thread, never waits */
+void trace_stamp(const void *eight);                   /* the time that comes with a picture, before PATH_CAME */
+void trace_watch(u32 now, int last);                   /* judges and writes; carplay.c's thread */
+static inline u32 screen_steps(u32 ms) { enum { REFRESHES = 60 }; return (ms * REFRESHES + 500) / 1000; }      /* how many refreshes of the screen that is */
+
 /* ---- carplay.c ---- */
 void carplay_crashed(void);                            /* the car's own size back, at once */
 void carplay_on(int place);                            /* PLACE_... Only in full view are touches passed on */
@@ -26,6 +34,7 @@ void keep_mark(const wchar_t *name, int on);
 u32 noted(const wchar_t *name, u32 v);                 /* a number in data. v: it is written; 0: gives what is there, or 0 */
 void map_mark(int rate);                               /* remembers it for the next start; 0: off */
 void map_asking(int on);                               /* the same while an iPhone is asked for a whole picture of the map */
+void carplay_rate(void);                               /* way->fps() gives another number now: for the iPhone's next connection */
 u32 carplay_keys(void);                                /* whole pictures of the middle screen so far */
 void map_trying(int on);                               /* a mark while an iPhone connects: does the unit go down with it? */
 
@@ -87,6 +96,7 @@ typedef struct {
   unsigned (*shown)(void);                             /* pictures that have been on the screen */
   /* only if `under`: */
   void (*found)(void);                                 /* the unit is known now. Before anything else */
+  u32 (*fps)(void);                                    /* how many pictures a second the iPhone is asked for; after a change: carplay_rate() */
   void (*round)(int looked);                           /* now and then; looked: at least five times in a second */
   void (*anew)(void);                                  /* CarPlay is asked for from the beginning, by the user or a new iPhone */
   void (*place)(int x, int y, int w, int h);           /* w 0: nowhere */

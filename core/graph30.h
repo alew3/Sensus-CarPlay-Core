@@ -16,6 +16,9 @@ int graph30_held(void);                                /* 1: some program has th
 int graph30_state(void);
 const char *graph30_error(void);                       /* "": none */
 unsigned graph30_shown(void);                          /* pictures the renderer has taken */
+extern volatile int graph30_own_drawing;               /* 0: the decoder draws each picture itself, and waits for the renderer. For the next graph30_open */
+int graph30_apart(void);                               /* 1: since the last graph30_open a picture has been given to the thread that only draws. Before that nothing can be its fault */
+int graph30_in_turn(void);                             /* 1: a picture is up, and the decoder has to wait for the renderer each time */
 int graph30_alone(void);                               /* 1: the unit's own player has been ended for this picture: nobody else takes anything from the phone's stream */
 int graph30_waiting(void);                             /* how many whole pictures wait for the decoder */
 int graph30_room(void);                                /* frames the graph queue can still accept. All of it from the start on, before anything is expected: carplay.c reads nothing without */

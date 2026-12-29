@@ -55,7 +55,9 @@ static void to_disk(void)
     DWORD put;
     if (l) { char t[80]; int k = fmt(t, sizeof t, "ERROR [log] %u lines lost here: too many at once\r\n", l); WriteFile(out, t, (DWORD)k, &put, 0); applog_write(t, (unsigned)k); }
     if (!n) return;
+    if (carplay_plane) trace(PATH_DISK);
     if (out != INVALID_HANDLE_VALUE) { WriteFile(out, piece, n, &put, 0); FlushFileBuffers(out); }
+    if (carplay_plane) trace(PATH_DISK_DONE);
     written += n;
     on_disk = got_at;                                  /* log_sync() does not wait for the other file */
     applog_write(piece, n);                             /* does nothing if applog_start() was not called or failed */

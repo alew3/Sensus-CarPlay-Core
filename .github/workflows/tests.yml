@@ -126,6 +126,8 @@ jobs:
         if: always()
       - run: python tests/test_graph30.py
         if: always()
+      - run: python tests/test_trace.py
+        if: always()
 
   tests:                             # one result for all of them
     if: always()
