@@ -17,9 +17,9 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-STORIES = ["show", "small", "menu", "jam", "burst", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "newchance", "back", "busy", "leave", "endbusy", "crash", "own", "ownback", "ownrace", "ownend", "ownpage", "ownaway", "ownaside", "owntile", "ownopen", "ownstale", "ownlast", "ownturn", "ownkept", "ringlater", "faster", "clock", "swipes", "broken", "early", "again", "logs", "longlogs", "stickslow", "stickpulled", "stickfull", "longline", "gonelate", "leftalone", "healed", "tile", "smalltile", "rival", "connecting", "eager", "eagerlate", "eagerbusy", "eagerleft", "eagerown", "eagerfirst", "eageragain", "eagerthere", "eageraway", "secondword", "iphoneleaves", "popup", "eagertile", "eageropen", "comesback", "wrongplaces", "show_new", "menu_new", "leave_new", "tile_new", "other_new", "connecting_new", "wrongplaces_new",
+STORIES = ["show", "small", "menu", "jam", "burst", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "newchance", "back", "busy", "leave", "endbusy", "crash", "own", "ownback", "ownrace", "ownend", "ownpage", "ownaway", "ownaside", "owntile", "ownopen", "ownstale", "ownlast", "ownturn", "ownkept", "ringlater", "faster", "clock", "swipes", "broken", "early", "again", "logs", "longlogs", "stickslow", "stickpulled", "stickfails", "stickfull", "longline", "gonelate", "leftalone", "healed", "tile", "smalltile", "rival", "connecting", "eager", "eagerlate", "eagerbusy", "eagerleft", "eagerown", "eagerfirst", "eageragain", "eagerthere", "eageraway", "secondword", "iphoneleaves", "popup", "eagertile", "eageropen", "comesback", "wrongplaces", "show_new", "menu_new", "leave_new", "tile_new", "other_new", "connecting_new", "wrongplaces_new",
            "map", "mapchip", "maphandles", "mapkeys", "mapslow", "mapother", "map_new", "mapagain", "mapdown", "mapmixed", "mapbehind", "mapaside", "mapforgets", "mapasks", "mapsame", "mapvaries", "mapkill", "mapleft", "maptries", "mapback", "mapwrong", "mapdeaf", "maptaken", "mapstale", "maporder", "mapleaves", "mapcut", "mapcomes", "mapolder", "mapend", "share", "shareknown", "shareother", "sharedown", "sharetwice", "early4", "direct", "directother", "directfew", "directstart", "sorting", "copying", "copydirect", "reverse", "reverse_call", "reverse_dark", "reverse_short", "reverse_end", "reverse_new", "lateword", "replug", "nextphone", "sametime", "lateend", "twice", "twice_word", "queuelock"]
-STORIES += [s + "_30" for s in ("plane", "small", "menu", "jam", "playerless", "lateend", "silent", "nothing", "gone", "stale", "other", "wrongplaces", "closed", "refused", "newchance", "back", "busy", "leave", "crash", "endbusy", "own", "ownpage", "ownaway", "ownaside", "owntile", "ownopen", "ownstale", "ownlast", "ownturn", "ownkept", "ringlater", "faster", "clock", "swipes", "broken", "early", "again", "logs", "longlogs", "stickslow", "stickpulled", "stickfull", "longline", "gonelate", "leftalone", "healed",
+STORIES += [s + "_30" for s in ("plane", "small", "menu", "jam", "playerless", "lateend", "silent", "nothing", "gone", "stale", "other", "wrongplaces", "closed", "refused", "newchance", "back", "busy", "leave", "crash", "endbusy", "own", "ownpage", "ownaway", "ownaside", "owntile", "ownopen", "ownstale", "ownlast", "ownturn", "ownkept", "ringlater", "faster", "clock", "swipes", "broken", "early", "again", "logs", "longlogs", "stickslow", "stickpulled", "stickfails", "stickfull", "longline", "gonelate", "leftalone", "healed",
                                 "rival", "connecting", "comesback", "nextphone", "away", "strange", "handed", "nolist", "toolate", "slow", "race", "race2", "covered", "coveredlong", "camerastream", "camerarace", "cameratwice", "camerafirst", "reverse", "reverse_call", "reverse_short", "reverse_end", "reverse_late", "reverse_twice", "reverse_left", "reverse_cross", "reverse_pending", "owner2", "reverse_gap", "reverse_jam", "reverse_popup", "camerahomesees", "camerahome", "camerahomeback", "camerahomecall", "camerahomeend", "camerahomeother", "camerahomeunplug", "saysno", "notjoined", "nokey", "opening", "twice", "notmade", "queuelock",
                                 "rejoin", "rejoinpause", "rejoinsilent", "rejoinmutekept", "rejoinagain", "rejoinagain2", "rejoinagain3", "rejoinagain4", "rejoinagain5", "rejoinagain6", "rejoinagain7", "rejoincall", "rejoinlost", "rejoinself", "rejoinpulled", "rejoinend", "rejoinyank", "rejoinlate", "rejoinjam", "rejointired", "rejoinmark", "rejoinmend", "rejoinmend2", "stillfull", "notfull", "beginjam", "beginlost", "crossed", "rejoincamera", "rejoinpending", "rejoincovered", "rejoinring", "rejoinonce", "rejoinoff", "rejoinother", "otherphone", "rejoinendjam",
                                 "drawnwell", "drawncut", "drawnturn", "drawnpile", "drawnfails", "drawnslower")] + ["race", "race2"]
@@ -243,14 +243,14 @@ uc.mem_map(Share.AT, Share.SIZE)
 
 class Stick:
     """a USB stick: how many bytes of logs it holds, how long each write takes, which files were opened for one, and what a story has happen at one"""
-    holds, takes, wrote = NEVER, 0, []
+    holds, takes, wrote, dead = NEVER, 0, [], False                           # dead: it can be seen, but takes nothing
 
     def at_write(name, at): pass
     def has(f): return os.path.relpath(f.name, UNIT).startswith("UH")
     def fits(f, n):
         """how much of a write gets there; None: it is gone"""
         folder, name = os.path.split(f.name); Stick.at_write(name, f.tell())
-        if f.closed: return None
+        if f.closed or Stick.dead: return None
         f.flush(); return max(0, min(n, Stick.holds - sum(os.path.getsize(os.path.join(folder, x)) for x in os.listdir(folder))))
     def pull():
         """it is pulled out, and what was open on it is no file any more"""
@@ -365,6 +365,7 @@ def on_call(_uc, at, _size, _):
     elif n == "WriteFile":
         text = bytes(uc.mem_read(arg(1), arg(2))); f = files[arg(0)]; stick = Stick.has(f); there = Stick.fits(f, len(text)) if stick else len(text)
         if there is not None: f.write(text[:there]); w32(arg(3), there); r = 1      # a full one says no more than how much it took
+        else: last_error = 1167                                               # "the device is not connected"
         if stick and Stick.takes: return pause("WriteFile", now + Stick.takes, None, lambda: r)
         if STORY == "rejoinpending" and b"session is to end" in text and not Car.pended:      # the menu says "camera", and DiPO.exe has not come to it yet. It never does if the app's call takes its place
             Car.pended = True; w32(Car.QUEUE + 20, 0, 0); soon_done.append((now + 60, lambda: Car.said(0) if (u32(Car.QUEUE + 20), u32(Car.QUEUE + 24)) == (0, 0) else Car.wiped.append(now)))
@@ -2187,6 +2188,14 @@ def stickpulled():
     Stick.back(); advance(11000); check("put in once more, it gets the rest, and that one in whole", all_(), lengths(there(STICK), want))
     check("but not once more what it has", {*Stick.wrote} == {"view-0003.log", "view-0004.log", "view-0005.log", "view-0006.log"}, Stick.wrote)
     Stick.pull(); os.makedirs(real(STICK)); advance(11000); check("another one that takes its place gets all of them too", all_() and "view-0006.log" in os.listdir(real(STICK)), lengths(there(STICK), want))
+    nothing_open()
+
+
+def stickfails():
+    """the stick can be seen but takes nothing, as in a car while an iPhone or an adapter is plugged in beside it: it had the names of two logs and nothing in them"""
+    want = left({i: earlier(i, 40000) for i in range(1, 6)}, [earlier(30 - i, 40000, True) for i in range(3)]); os.makedirs(real(STICK), exist_ok=True)
+    Stick.dead = True; start(); advance(25000); check("no more than a name gets there", not any(there(STICK).values()), {f: len(x) for f, x in there(STICK).items()})
+    Stick.dead = False; advance(11000); is_ = there(STICK); mine = is_.pop("view-0006.log", b""); check("as soon as it takes something it gets this run's log and all the older ones", is_ == want and len(mine) > 1000, lengths(is_, want))
     nothing_open()
 
 

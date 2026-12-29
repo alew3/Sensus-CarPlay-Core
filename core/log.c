@@ -98,6 +98,8 @@ static DWORD log_thread(void *unused)
 static u32 poured;                                     /* bytes */
 static HANDLE log_open(const wchar_t *path) { return CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0); }
 
+static int full;                                       /* the last one that did not take everything had no room for it */
+enum { DISK_FULL = 112 };                              /* what GetLastError() says then */
 /* What the stick does not have yet of a log is added to its file there; nothing is written again. A file that begins otherwise is from another unit, and is
  * replaced. Closes `from`. 0: the stick is full, or gone; 1: it has all of it now; 2: the same, and it had the file before */
 static int to_stick(HANDLE from, const wchar_t *path, int old)
@@ -118,7 +120,11 @@ static int to_stick(HANDLE from, const wchar_t *path, int old)
     ok = to != INVALID_HANDLE_VALUE;
     if (ok) {
       SetFilePointer(from, (LONG)SetFilePointer(to, 0, 0, 2), 0, 0);
-      while (ok && ReadFile(from, piece, sizeof piece, &n, 0) && n) { ok = WriteFile(to, piece, n, &put, 0) && put == n; poured += n; }
+      while (ok && ReadFile(from, piece, sizeof piece, &n, 0) && n) {
+        ok = WriteFile(to, piece, n, &put, 0);
+        full = ok ? put < n : GetLastError() == DISK_FULL;
+        ok = ok && !full; poured += n;
+      }
       FlushFileBuffers(to);
       CloseHandle(to);
       if (!ok && old && !had) DeleteFileW(path);       /* half of an older one: its room is for this run's */
@@ -152,7 +158,7 @@ static HANDLE shared_open(int back, wchar_t *path, const wchar_t *folder)
 
 static void logs_to_stick(const wchar_t *stick)
 {
-  static int again;                                    /* one was pulled out before it had all of the older ones */
+  static int again;                                    /* it does not have all of the older ones: it was pulled out, or did not take them, as while an iPhone or an adapter is plugged in beside it */
   wchar_t folder[340], mine[340], path[340];
   wsprintfW(folder, L"\\%s\\%s", stick, core->stick_logs);
   if (GetFileAttributesW(folder) == 0xFFFFFFFFu) return;
@@ -171,7 +177,7 @@ static void logs_to_stick(const wchar_t *stick)
     ok = to_stick(h, path, 1);
     to_stick(log_open(file), mine, 0);                 /* and what this run has said meanwhile */
   }
-  again = !ok && GetFileAttributesW(folder) == 0xFFFFFFFFu;      /* one that is full is not tried again */
+  again = !ok && !full;                                /* one that is full is not tried again */
   if (poured != before) LOG("[log] to \\%S: %u kB in %u ms%s", stick, (poured - before) / 1024, GetTickCount() - t, ok ? "" : ", then it was full or gone");
 }
 
