@@ -39,6 +39,14 @@ the first. So that is the one to write to: `told_32()`. The list is where `DiPO.
 it begins with `0x156`, at `+0x1C` is how many, at `+0x20` where they are. This is from Zephyre195's Lysview 2.1.0 and has not been proven in a car yet. The log
 says at each connection what both hold. In `0F5D5C05` the place is not known, so the newest is still written to there.
 
+The car's own CarPlay page cannot show the larger picture. So both are the car's again as soon as the menu says "CarPlay" while the app is not in full
+view, also if the app goes on running behind that page, and ours once the app is opened or in full view again. An iPhone gets the size of the page that was used
+last; `data\theirs` keeps that for the app's next start. It keeps its size until it is connected again, so it has to be unplugged once after each change.
+
+An iPhone that connects while the app is closed comes up on the car's own CarPlay page, by itself. So once the app has had an iPhone and that is unplugged, the page that is open counts: if the app is
+closed for a second then, the next iPhone gets the car's size too, until the app is opened again. This is left out before the first iPhone, which may come late after the car's start, and while the camera
+or a call covers the app. It is not kept for the app's next start.
+
 How many pictures really come is up to the iPhone.
 
 ## 2. Getting the picture
