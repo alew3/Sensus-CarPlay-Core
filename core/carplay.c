@@ -341,11 +341,13 @@ static const volatile u32 *guarded;                    /* once the guard runs: h
  * or 2. Only its keys use it, and look for 1 and 2. So a 3 put there while the iPhone connects is gone once its first word has come. */
 #define NOT_YET 3u
 static u32 connected;                                  /* since when; 0: it was when the app started, or it has been asked since */
+static int adapter;                                    /* the one that is connected: 1 it has taken the screen by itself, -1 it waited to be asked, as an iPhone does, 0 not known. See note_again() */
 static void await_word(void)                           /* at each look, whether or not the page wants the picture just then */
 {
   static int put, before = -1;
   if (is.session == 4 && before != 4) connected = before >= 0 ? GetTickCount() | 1 : 0;
   before = (int)is.session;
+  if (is.session < 3) adapter = 0;
   if (is.session != 2 && is.session != 3) { if (is.session != 4) put = 0; return; }
   if (!put && is.input && build->kind->words) put = poke_word(is.input + 0x40, NOT_YET);
 }
@@ -899,8 +901,12 @@ enum { SILENT_MS = 3000, OPENING_MOST_MS = 30000 };    /* pictures come and none
  * take() does it, and that word is no news. An iPhone's first word takes the note back. It is put there again until the phone is asked, as an adapter may say the
  * same before it takes the screen. Which of the two it is, the stream tells: it runs only while the phone has the screen. */
 static u32 noted_at, left_at;                          /* since when; 0: it is not. left_at: when it was taken back though one was connected */
+static u32 shown;                                      /* since when it sends a picture that the page has not asked for yet */
+static int said_so, over;                              /* over: the page has not asked for this one's picture */
+static u32 again_at;                                   /* since when it has let go of the screen, see note_again() */
+static int over_then;                                  /* and the stream that it had before has ended */
 static int took;                                       /* its stream ran then already */
-static int has_it(void) { return noted_at && is.session == 4 && is.stream; }      /* it has not waited */
+static int has_it(void) { return noted_at && is.session == 4 && is.stream && (!again_at || over_then); }      /* it has not waited */
 static void say_again(void)                            /* the car's own page is opened. DiPO.exe has not asked the phone for it, as that had the screen by our note */
 {
   u32 owner = word(is.screen + 0x1C);                  /* the car's: the phone's first word has taken the note back since. Lent: the menu's next word is still to come */
@@ -917,7 +923,7 @@ enum { LEFT, ASKED, ENDS };                            /* this page is not on th
 static void note_ends(int why)
 {
   if (!noted_at) return;
-  noted_at = 0;
+  noted_at = again_at = 0;
   if (!is.screen) return;
   took = is.session == 4 && is.stream;
   if (!took && word(is.screen + 0x1C) == OWNER_PHONE) poke_word(is.screen + 0x1C, is.owner = OWNER_CAR);      /* first of all: what the menu or the phone says from now on is news again */
@@ -937,11 +943,31 @@ static void after_it(u32 now)
   else if (!took && owner != OWNER_CAR) left_at = 0;   /* its word came after that, and DiPO.exe has the menu open its own page, as without this app */
   else if (is.stream && t > 300) not_shown();
 }
+/* At first such an adapter shows a picture of its own. Once its iPhone has come, 2 to 4 seconds later in a car, it lets go of the screen and takes it again within half a
+ * second, for the iPhone's picture (six times of six). That word too has the menu open its own page. So when it lets go, the screen is noted as the phone's at once, until its next
+ * stream comes. An iPhone lets go when the user leaves CarPlay by the car's symbol there. Then nobody comes, and this page has its button after a moment. One that was connected
+ * before this app came may be either */
+enum { AGAIN_MS = 5000, PERHAPS_MS = 1500 };           /* its next stream has begun within a second, each time */
+static int lets_go(void) { return adapter >= 0 && is.owner == OWNER_CAR && is.session == 4 && (said == SAID_MEDIA || said == SAID_OTHER); }
+static void note_again(u32 now)
+{
+  LOG("[car] it has let go of the screen: that stays noted as the phone's, as it may take it again by itself");
+  turn_to(WAITING);                                    /* so nothing is given back */
+  poke_word(is.screen + 0x1C, OWNER_PHONE);
+  end_live(LIVE_ASKED);
+  open_ring();                                         /* the next stream begins with the only whole picture */
+  noted_at = again_at = now | 1; left_at = shown = 0; over_then = !is.stream;
+}
 static __attribute__((noinline)) void note_early(u32 now)      /* in each round until the phone is asked */
 {
-  static u32 shown;                                    /* since when it sends a picture that the page has not asked for yet */
-  static int said_so, over;                            /* over: the page has not asked for this one's picture */
-  int connects = is.session == 3 || (is.session == 4 && connected && (int)(now - connected) < 5000), other = is.status == SAID_MEDIA || is.status == SAID_OTHER;
+  if (again_at && !is.stream) over_then = 1;
+  if (again_at && (is.session != 4 || (int)(now - again_at) >= (adapter ? AGAIN_MS : PERHAPS_MS))) {
+    LOG("[car] it has not taken the screen again");
+    wanted = 0;                                        /* as after any phone that gives it back */
+    note_ends(LEFT);
+    return;
+  }
+  int connects = is.session == 3 || (is.session == 4 && (again_at || (connected && (int)(now - connected) < 5000))), other = is.status == SAID_MEDIA || is.status == SAID_OTHER;
   if (!noted_at) {
     if (left_at) after_it(now);
     if (!connects) over = 0;
@@ -951,14 +977,14 @@ static __attribute__((noinline)) void note_early(u32 now)      /* in each round 
     noted_at = now | 1; left_at = shown = 0; said_so = 0;
   }
   if (is.status == SAID_CARPLAY) { note_ends(LEFT); return; }
-  if (is.stream && is.session == 4) {                  /* run() goes on from here as soon as the page asks, which it does by itself */
+  if (is.stream && is.session == 4 && (!again_at || over_then)) {      /* run() goes on from here as soon as the page asks, which it does by itself */
     if (!shown) shown = now | 1;
     if (!full || (int)(now - shown) > 3000) { over = full; note_ends(LEFT); }
     return;
   }
   if (!connects || !other || !wants || !full) { note_ends(LEFT); return; }
   if (word(is.screen + 0x1C) != OWNER_CAR) return;
-  if (is.session == 4 && !said_so++) LOG("[car] its word is that the car has the screen, %u ms after it had connected", now - connected);
+  if (is.session == 4 && connected && !said_so++) LOG("[car] its word is that the car has the screen, %u ms after it had connected", now - connected);
   poke_word(is.screen + 0x1C, OWNER_PHONE);
 }
 
@@ -971,6 +997,19 @@ static __attribute__((noinline)) void put_back(void)   /* the app ends: the unit
   if (size && is.settings) set_settings(0);
   undo_settings = undo_told = 0;
   log_sync();
+}
+
+/* A message of the car's takes full view away too: the one that comes as something is plugged in has put this app on the home screen eight times of eight (in a car with an IHU 3.2), and
+ * CarPlay then came up in the small tile. So the page is told of it as of a loan, and goes back to full view by itself. The app's place changed while the message was there, each time */
+static void message(u32 now)                           /* after each look */
+{
+  static int seen;
+  if (carplay_lent == 2 && now - lent_over > 3000) carplay_lent = 0;
+  if (phase == LENT) { seen = 0; return; }
+  if (is.status == SAID_POPUP) { if (full == PLACE_FULL) seen = carplay_lent = 1; return; }
+  if (!seen || is.status == SAID_CAMERA || is.status == SAID_CALL || is.status == SAID_OFF) return;      /* the next one has the screen already: it is not over yet */
+  seen = 0; carplay_lent = is.status == SAID_CARPLAY ? 0 : 2;      /* the car's own CarPlay page was opened: that stays */
+  lent_over = now - 2000;                              /* a second is enough for this. Home, pressed within it, would lead back here too */
 }
 
 /* The car's own CarPlay page cannot show our size, and this app may go on running behind it. Every iPhone that connected then was told ours, so that page stayed
@@ -1075,13 +1114,14 @@ IN_RUN int run(const picture_way *way, u32 looked)
       whose_page(now);
       if (again) once_more = again->due() == DUE_NOW;             /* the connected iPhone has the small size, and can connect once more */
       followed();
+      message(now);
     }
     map_beat(now, (int)is.session);
     static u32 opened, opened_at;                      /* It may be made only after the iPhone has come. Tried a few times only: shared() makes a small one for a moment if there is none */
     if (!ring && carplay_link == LINK_PHONE && opened < 5 && now - opened_at >= 1000) { opened++; opened_at = now; open_ring(); }
     if (phase < WAITING) {
       static u32 connecting;                           /* since when an iPhone that is still connecting has been waited for */
-      if (!way->under) note_early(now);
+      if (!way->under) { note_early(now); go = go && wanted; }
       if (!go) { if (phase) turn_to(IDLE); connecting = 0; if (carplay_live > 0) carplay_live = LIVE_NO; continue; }      /* it may be another one that is there when the app is on the screen again */
       /* An iPhone that is still connecting (3) is not asked yet: its connection then takes the screen anew, and DiPO.exe has the menu switch to its
        * own CarPlay page, which ends this app (seen once in a car). The same after it has connected (4), three of eight times in cars, until its first
@@ -1094,8 +1134,8 @@ IN_RUN int run(const picture_way *way, u32 looked)
         said = is.status;
         int told = say(SAID_CARPLAY, as_seen);
         if (told == SAY_NOT) continue;                 /* the menu says something at this moment. note_early() knows how long that may go on */
-        LOG("[car] it has taken the screen by itself, no more than %u ms after it had connected: that is CarPlay; size %d", now - connected, carplay_size);
-        noted_at = connecting = connected = 0;
+        LOG("[car] it has taken the screen by itself, no more than %u ms after it had %s: that is CarPlay; size %d", now - (again_at ? again_at : connected), again_at ? "let go of it" : "connected", carplay_size);
+        noted_at = again_at = connecting = connected = 0; adapter = 1;
         if (!ring && !open_ring()) { wanted = 0; end_live(LIVE_NO_RING); continue; }
         tries = 0; video_failed = 0; carplay_live = LIVE_ASKED;
         turn_to(OURS);
@@ -1103,6 +1143,7 @@ IN_RUN int run(const picture_way *way, u32 looked)
         since = decoded_at = asked_at = now; decoded = video_pictures; need_key = 1; lost = 0; given = count.pictures;
         continue;
       }
+      if (again_at && noted_at) { carplay_live = LIVE_ASKED; continue; }      /* it comes by itself, and is asked for nothing */
       if (is.session != 4) {
         if (!connecting) { connecting = now | 1; LOG("[car] the iPhone is still connecting: it is asked after that"); }
         turn_to(CONNECTING); carplay_live = LIVE_ASKED;
@@ -1111,6 +1152,7 @@ IN_RUN int run(const picture_way *way, u32 looked)
         u32 t = now - connected;
         if ((int)t < 1000 || (t < 5000 && !word_came())) { turn_to(CONNECTING); carplay_live = LIVE_ASKED; continue; }
         LOG("[car] connected for %u ms; the iPhone's first word has come: %d", t, word_came());
+        if (!way->under && noted_at && (int)(noted_at - connected) < 300 && word_came()) { adapter = -1; map_iphone(); }      /* the screen was open to it all the time */
       }
       connecting = connected = 0;
       note_ends(ASKED);
@@ -1144,7 +1186,6 @@ IN_RUN int run(const picture_way *way, u32 looked)
       lent_look(now);
       if (phase != LENT) { tries = 0; changed = now; }
     }
-    if (carplay_lent == 2 && now - lent_over > 3000) carplay_lent = 0;
     if (waits && phase == WAITING) { if (is_lent()) lend(); changed = now; continue; }      /* the phone is not asked before the page is in full view again */
     int covered = way->under && way->covered();  /* the camera, though the menu may say nothing of it: nothing is asked of the phone or the menu meanwhile */
     if (covered) changed = now;
@@ -1178,7 +1219,9 @@ IN_RUN int run(const picture_way *way, u32 looked)
       if (said_no == ANSWER_NO) { turn_to(WAITING); tries = 0; changed = now; continue; }
       if (said_no == ANSWER_NEVER) { wanted = 0; end_live(LIVE_NOT_BACK); continue; }
     }
-    if (is.owner == OWNER_CAR && decoded_at != since && now - since > 1500) { LOG("[car] the phone has given the screen back"); wanted = 0; end_live(LIVE_NO); continue; }
+    int gone = decoded_at != since && now - since > 1500;
+    if (!way->under && looked == now && (gone || adapter > 0) && lets_go()) { note_again(now); continue; }
+    if (is.owner == OWNER_CAR && gone) { LOG("[car] the phone has given the screen back"); wanted = 0; end_live(LIVE_NO); continue; }
     /* it begins anew where a key picture is needed: the phone sends one only at the start */
     const char *why = lost ? "a piece is missing" : decoded_at != since && !is.stream && is.owner == OWNER_PHONE ? "the stream has ended, though nobody else wants the screen" : decoded_at == since && now - since > 12000 ? "no picture came"
       : way->under && carplay_w && way->wants_key() && now - decoded_at > (tries > 1 ? 3000u : 300u) ? "the decoder waits for a whole picture"

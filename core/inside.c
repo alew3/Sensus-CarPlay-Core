@@ -32,6 +32,8 @@ enum { DICT_NEW = 0x1CA60, DICT_KEYS = 0x82E90, DICT_VALUES = 0x82EA8, DICT_GET 
   CHACHA_BEGIN = 0x2C264, CHACHA_ALSO = 0x2C878, CHACHA_RUN = 0x2C920, CHACHA_END = 0x2CAF0, SEND_COMMAND = 0xE470 };
 enum { S_SETUP = 0x48, S_FAMILY = 0x94, S_KEY = 0x11C, S_PAIRED = 0x310 };      /* of a session: the function called before the answer; the network's kind; its keys */
 enum { NO_SOCKET = -1, MAP_STREAM = 111, OP_PICTURE = 0, OP_SETTINGS = 1, UTF8 = 0x08000100 };
+enum { SAME_MS = 5000 };                               /* a /info this long after a connection's first question is of the next one */
+enum { BY_SETUP = 1, BY_INFO = 2 };
 enum { GONE_MS = 15000 };                              /* Lysview is heard of once a second, but calls that DiPO.exe does not answer can hold it up for 13 */
 #define FIONBIO 0x8004667Eu
 
@@ -102,14 +104,51 @@ HERE static int heard(inside *p)
   return last && (int)(FN(u32 (*)(void), p->clock)() - last) < GONE_MS;      /* (int): it may be one ahead of the clock */
 }
 
+/* What one that connects says of itself in its first SETUP: which of our words are there, and the numbers that a few of them begin with, as those of its system and
+ * its AirPlay. That is the same each time, and differs between an iPhone and an adapter in its place. Also whether its address on the wire was made from the
+ * network card's number, as Linux does it and iOS does not. Not its name, nor anything else of its owner's */
+HERE static u32 who_is(inside *p, u32 session, u32 request)
+{
+  const u8 *address = (const u8 *)(session + S_FAMILY + 8);      /* a sockaddr_in6, beginning with the network's kind */
+  u32 sum = 0x811C9DC5u, has = 0;
+  for (int i = 0; i < INSIDE_WORDS; i++) {
+    u32 key = text(p, p->words[i]), n = 0;
+    int e = 0;
+    if (key && FN(f2, LIB(DICT_GET))(request, key)) {
+      has |= 1u << i;
+      if (i < INSIDE_NUMBERS) n = (u32)FN(g3, LIB(DICT_NUMBER))(request, key, (u32)&e);
+    }
+    drop(p, key);
+    if (i < INSIDE_NUMBERS) { p->number[i] = e ? 0 : n; sum = (sum ^ p->number[i]) * 0x01000193u; }
+  }
+  p->has = has; p->from_mac = address[11] == 0xFF && address[12] == 0xFE;
+  return (((sum ^ has) * 0x01000193u ^ p->from_mac) * 0x01000193u) | 1;
+}
+
+/* What /info says of the second screen has to fit what the answer to the first SETUP says of it. An iPhone that was told of the screen, but not that it may use it, asked
+ * for no map and ended the session (in a car). Either can be asked for first: in the logs of a car it is SETUP, and /info follows within a tenth of a second.
+ * So the first question of a connection decides for both. request: the first SETUP's; 0: it is /info that asks */
+HERE static int offers(inside *p, u32 session, u32 request)
+{
+  u32 now = FN(u32 (*)(void), p->clock)(), by = request ? BY_SETUP : BY_INFO;
+  if (request) p->who = who_is(p, session, request);
+  if (p->decided && (request || (!(p->by & BY_INFO) && (int)(now - p->decided) < SAME_MS))) {      /* (int): as in heard() */
+    p->by |= by;
+    return (int)p->offered;
+  }
+  p->decided = now | 1; p->by = by; p->offered = (u32)heard(p); p->left_out = 0;
+  for (int i = 0; p->who && i < INSIDE_KNOWN; i++) if (p->not_for[i] == p->who) p->left_out = 1;      /* /info does not say who asks. If it comes first, that is taken for the one that was there last */
+  if (p->left_out) p->offered = 0;
+  return (int)p->offered;
+}
+
 /* copyProperty(server, name, qualifier, error, ours): asked for "vehicleInformation", the last thing for /info. The answer so far is in the
  * caller's caller's r5, which the function between has kept at its stack's start. */
 HERE u32 inside_on_info(inside *p, u32 *r)
 {
   u32 go_on = LIB(0x74540), *kept = r + 13 + 0x58 / 4;
   if (r[1] != LIB(K_VEHICLE) || kept[8] != LIB(0x7594)) return go_on;
-  p->offered = 0;
-  if (!heard(p)) return go_on;
+  if (!offers(p, 0, 0)) return go_on;
   u32 answer = kept[1], screens = a_list(p, answer, K_DISPLAYS), d = screens ? dictionary(p) : 0;
   if (!d) { p->error = 1; return go_on; }
   number(p, d, K_FEATURES, 0); number(p, d, K_FPS, p->fps);
@@ -121,7 +160,7 @@ HERE u32 inside_on_info(inside *p, u32 *r)
   if (areas(p, d)) FN(f2, LIB(LIST_ADD))(screens, d); else p->error = 1;
   drop(p, d);
   features(p, answer, LIB(K_EXTENDED));
-  p->infos++; p->offered = 1;
+  p->infos++;
   return go_on;
 }
 
@@ -130,6 +169,7 @@ HERE u32 inside_on_session(inside *p, u32 *r)           /* sessionCreated(server
   FN(f4, LIB(0x7956C))(r[0], r[1], r[2], r[3]);
   if (MEM(r[1] + S_SETUP) == LIB(0x74E2C)) MEM(r[1] + S_SETUP) = (u32)p->thunk[HOOK_SETUP]; else p->error = 2;
   p->sessions++;
+  if (p->by != BY_INFO || (int)(FN(u32 (*)(void), p->clock)() - p->decided) >= SAME_MS) p->decided = p->by = p->offered = 0;      /* a new connection, unless its /info has just come before it */
   p->port = 0;                                         /* a stream that is still waited for is of a phone before this one: a pulled cable does not end it */
   return 0;
 }
@@ -271,7 +311,7 @@ HERE u32 inside_on_setup(inside *p, u32 *r)
   if (r[12] != LIB(0x1622C) || kept[8] != LIB(0x8080)) { p->error = 9; return go_on; }
   u32 request = r[9], answer = above[0x10 / 4], streams = a_list(p, request, K_STREAMS);
   p->setups++;
-  if (!p->offered || !answer) return go_on;            /* one that was told is answered, whether Lysview is still there or not */
+  if (!answer || !request || !(streams ? p->offered : (u32)offers(p, r[0], request))) return go_on;      /* one that was told is answered, whether Lysview is still there or not */
   if (!streams) {
     u32 key = text(p, p->key_features);
     features(p, answer, key);

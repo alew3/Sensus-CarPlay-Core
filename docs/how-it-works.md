@@ -63,6 +63,11 @@ tells which of the two it is: if it runs without the phone having been asked, th
 Its thread for touches begins with the first such word after the unit's start, and only after that word a popup of the car leaves the phone its screen. If the page is left meanwhile, the car takes the screen back; if the car's own CarPlay page is opened, the menu's word for
 it is said once more, as `DiPO.exe` does not ask a phone that has the screen by its notes. On an IHU 3.0 nothing of this is done: `INPUT + 0x40` has not been read out of its program yet.
 
+At first such an adapter shows a picture of its own. Once its iPhone is there, 2 to 4 seconds later in that car, it lets go of the screen and takes it again within half a second, for the iPhone's
+picture. The menu switches to the car's own page at that word too. So `note_again()` notes the screen as the phone's as soon as it lets go, and the next stream is shown like the first one. If none
+comes within 5 seconds, the note is taken back and the page has its button, as after any phone that gives the screen back. An iPhone that waited to be asked is not waited for: there it was the user who left
+CarPlay, by the car's symbol on its page. One that was connected before the app was there may be either, and is waited for 1.5 seconds: the adapter's next stream began within a second each time.
+
 Before the call, `take()` notes the screen as the phone's already. Then `DiPO.exe` asks the iPhone, but does not ask the menu to switch to
 the car's own CarPlay page, which would end the app.
 
@@ -187,6 +192,14 @@ for CarPlay without a cable took the second screen for the first: it had the iPh
 show (in a car with an IHU 3.2). So the second screen is only offered while the app is there to take its pictures. The app says once a second that it is, and as the
 first thing at its end that it goes. If it was ended by force, the offer ends 15 seconds later. A phone that was told just before is still answered in full.
 A pulled cable does not end the stream inside `DiPO.exe`, so a phone that connects takes its port away: the next start does not show an old map for a new phone.
+
+**One answer for each connection.** `/info` names the second screen, and the answer to the first SETUP says that it may be used (`enabledFeatures`). An iPhone that got only the first of the two asked for no map
+and ended the session (in a car). It asks for SETUP first and for `/info` a tenth of a second later, but nothing says that it has to. So the first question of a connection decides, and the other one gets the same answer.
+
+**An adapter that mixes up the two screens is told of one.** It is known by its picture: the middle screen comes in 640 × 384, which no iPhone is told for it. What it says of itself in its first SETUP is made into
+one number: which of 24 words are there, the numbers of its AirPlay and its system, and whether its address was made as Linux does it. That number is kept (`data\map-not-0` to `-3`), and from its next connection
+on such an adapter is told of the middle screen only. All others have the map as ever. If that number is of no use, as an iPhone says the same of itself or the adapter says something else each time, the map is turned
+off (`DIM_MIXED_UP`). What adapters really say has not been seen yet: the log tells the number and what it was made of.
 
 **No picture may be left out.** The iPhone sends one whole picture by itself, the first. If it is gone, as when the app is opened while the iPhone is
 connected, `ask_for_key()` in `map.c` asks for another with `forceKeyFrame`. The screen's `uuid` has to be in `params`: beside the type, as
