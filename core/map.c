@@ -453,6 +453,9 @@ void map_middle(int w, int h)                          /* the middle screen's pi
 }
 
 void map_gone(void) { stop(); stream = active = 0; there = 0; tried = 0; if (on) dim_state = DIM_WAITS; }      /* DiPO.exe has ended, and with it all that was in it */
+/* An orderly end: the unit did not go down, so no mark may tell the next start that it did. The map's decoder takes its own away as it closes, and
+ * map_closed() waits for that only if it has been stopped. */
+void map_end(void) { stop(); map_trying(0); map_asking(0); }
 void dim_map(int rate)
 {
   if (rate) dim_rate = rate > 30 ? 60 : 30;
