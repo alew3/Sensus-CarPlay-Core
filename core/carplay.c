@@ -345,7 +345,24 @@ static void await_word(void)                           /* at each look, whether 
 }
 static int word_came(void) { return !is.input || word(is.input + 0x40) != NOT_YET; }
 
-static u32 told_32(u32 client) { return client ? word(client + build->told) : 0; }
+/* As on a 3.0 (told_first() in car30.c), DipoClient.dll makes a screen for each connection and keeps them all, but tells every iPhone what is in the first.
+ * The client has the newest. What is written there reaches no iPhone from the second connection on: the size stayed until the unit restarted. From
+ * Zephyre195's Lysview 2.1.0, and not proven in a car yet. So the first one counts only if it holds a size that we know. */
+static u32 told_32(u32 client)
+{
+  enum { UI_AT = 0x730E8, LIST_AT = 0xA24FC, KIND = 0x156, COUNT = 7, ITEMS = 8, WORDS };      /* the first two: places in the library, see map.c */
+  static u32 had = 99;
+  u32 own = client ? word(client + build->told) : 0, lib = build->ui ? word(build->ui) - UI_AT : 1, list = 0, head[WORDS] = { 0 }, t[4] = { 0 }, mine[2] = { 0 };
+  if (lib & 0xFFF || !peek(lib + LIST_AT, &list, 4) || !list || !peek(list, head, sizeof head) || (head[0] & 0xFFFF) != KIND) head[COUNT] = 0;
+  u32 first = head[COUNT] ? word(head[ITEMS]) : 0;
+  int good = first && peek(first + 0x18, t, sizeof t) && size_in(t, 4) >= 0;
+  if (own && had != head[COUNT]) {                     /* once for each connection. Beside what the iPhone then sends, this says whether it is so */
+    had = head[COUNT]; peek(own + 0x18, mine, sizeof mine);
+    LOG("[car] DipoClient.dll keeps %u screens (list %x, kind %x). The first, which iPhones are told, %x: %ux%u%s. The client's own, %x: %ux%u",
+        had, list, head[0] & 0xFFFF, first, t[0], t[1], good ? "" : ", not used", own, mine[0], mine[1]);
+  }
+  return good ? first : own;
+}
 
 static void who_has(void)                              /* what the menu said last, and who has the screen */
 {

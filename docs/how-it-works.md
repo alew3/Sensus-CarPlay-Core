@@ -34,6 +34,11 @@ The first iPhone after a start of the head unit is told the settings, which are 
 written, and before the iPhone connects. The core writes 748 × 856 pixels, 134 × 153 mm and 60 pictures a second. The settings also scale
 touches, so they always have to fit the iPhone that is connected at the moment.
 
+There is a set of `+0x2C` for each connection, though, and the client has the newest. `DipoClient.dll` keeps them all in a list and tells every iPhone what is in
+the first. So that is the one to write to: `told_32()`. The list is where `DiPO.exe` has the address of `dipo_command_request_ui`, less `0x730E8`, plus `0xA24FC`;
+it begins with `0x156`, at `+0x1C` is how many, at `+0x20` where they are. This is from Zephyre195's Lysview 2.1.0 and has not been proven in a car yet. The log
+says at each connection what both hold. In `0F5D5C05` the place is not known, so the newest is still written to there.
+
 How many pictures really come is up to the iPhone.
 
 ## 2. Getting the picture
@@ -185,7 +190,7 @@ found in one car with an IHU 3.0, with a custom test app, in December 2026, and 
 | `DiPO.exe` | `4971FD1F`, `0F5D5C05` | `D9E75D0D`, with other addresses and offsets |
 | "Something else is on the screen" | 6 | 4. It drops larger numbers |
 | The screen is the phone's | owner 3 and 4 | owner 2 as well |
-| What the iPhone is told | one place, for all | an entry in a list for each connection, but the first one counts: `told_first()` |
+| What the iPhone is told | an entry in a list for each connection, but the first one counts: `told_32()` | the same, the list is elsewhere: `told_first()` |
 | Pictures asked for | 60 a second | 60 a second, or 30: see [below](#60-pictures-a-second) |
 | The screen is lent to the camera or a call | owner 1 and 2 | owner 1 |
 | After an iPhone has connected | asked once its first word has come | asked after a second |
@@ -332,6 +337,7 @@ For another version, these have to be found again, and a row with its checksum a
 
 * **The size after an update.** When the app was updated in the running car, the iPhone stayed at 748 × 480, even after it was connected again
   and although 748 × 856 was in the memory. A restart of the head unit without the iPhone helps: open the app, then connect the iPhone.
+  This fits the list above: the app wrote to the newest entry, and the iPhone was told the first. `told_32()` writes to the first now. Not tried in a car yet.
 * **Drawn pictures.** Why only about 30 a second were drawn, although more were decoded.
 * **Touches in the tile.** Passing them on works: the picture's place is then the tile's, moved up by the rows that are not shown. But the head
   unit gets the same swipes and turns the pages of its home screen with them, so both move (tried in a car). A way to keep the swipes from the
