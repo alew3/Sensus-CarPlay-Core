@@ -1025,6 +1025,19 @@ static __attribute__((noinline)) void put_back(void)   /* the app ends: the unit
   log_sync();
 }
 
+/* A message of the car's takes full view away too: the one that comes as something is plugged in has put this app on the home screen eight times of eight (in a car with an IHU 3.2), and
+ * CarPlay then came up in the small tile. So the page is told of it as of a loan, and goes back to full view by itself. The app's place changed while the message was there, each time */
+static void message(u32 now)                           /* after each look */
+{
+  static int seen;
+  if (carplay_lent == 2 && now - lent_over > 3000) carplay_lent = 0;
+  if (phase == LENT) { seen = 0; return; }
+  if (is.status == SAID_POPUP) { if (full == PLACE_FULL) seen = carplay_lent = 1; return; }
+  if (!seen || is.status == SAID_CAMERA || is.status == SAID_CALL || is.status == SAID_OFF) return;      /* the next one has the screen already: it is not over yet */
+  seen = 0; carplay_lent = is.status == SAID_CARPLAY ? 0 : 2;      /* the car's own CarPlay page was opened: that stays */
+  lent_over = now - 2000;                              /* a second is enough for this. Home, pressed within it, would lead back here too */
+}
+
 /* The car's own CarPlay page cannot show our size, and this app may go on running behind it. Every iPhone that connected then was told ours, so that page stayed
  * dead however often the iPhone was unplugged. So the unit gets its own size back as soon as that page is opened, as at the app's end, and ours comes again when
  * this app is opened or in full view: an iPhone gets the size of the page that was used last. data\\theirs keeps that for the app's next start. The tile counts
@@ -1116,6 +1129,7 @@ IN_RUN int run(const picture_way *way, u32 looked)
       }
       whose_page(now);
       if (again) once_more = again->due() == DUE_NOW;             /* the connected iPhone has the small size, and can connect once more */
+      message(now);
     }
     map_beat(now, (int)is.session);
     if (!way->under && begins_with) { u32 size = begins_with; begins_with = 0; map_middle((int)(size >> 16), (int)(size & 0xFFFF)); }      /* the car's own page may show it, and this app be closed */
@@ -1195,7 +1209,6 @@ IN_RUN int run(const picture_way *way, u32 looked)
       lent_look(now);
       if (phase != LENT) { tries = 0; changed = now; }
     }
-    if (carplay_lent == 2 && now - lent_over > 3000) carplay_lent = 0;
     if (waits && phase == WAITING) { if (is_lent()) lend(); changed = now; continue; }      /* the phone is not asked before the page is in full view again */
     int covered = way->under && way->covered();  /* the camera, though the menu may say nothing of it: nothing is asked of the phone or the menu meanwhile */
     if (covered) changed = now;
