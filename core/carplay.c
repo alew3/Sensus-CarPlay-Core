@@ -400,9 +400,10 @@ void carplay_crashed(void)                             /* from the handler in lo
 int look(void)                                         /* 0: DiPO.exe is not there any more */
 {
   static u32 told[4] = { 99, 99, 99, 99 };
+  static int refused;                                  /* this DiPO.exe cannot be written: then the page says that it is out of reach */
   u32 client;
   u8 stream = 0;
-  if (!peek(build->client, &client, 4)) { undo_settings = undo_told = 0; return 0; }      /* the next one has them elsewhere */
+  if (!peek(build->client, &client, 4)) { undo_settings = undo_told = 0; refused = 0; return 0; }      /* the next one has them elsewhere, and may let us */
   is.client = client; is.settings = client ? word(client + build->settings) : 0; is.told = build->kind->told(client);
   if (is.settings) is.settings += 0x60;
   is.screen = word(build->screen); is.input = word(build->input);
@@ -422,7 +423,6 @@ int look(void)                                         /* 0: DiPO.exe is not the
     LOG("[car] iPhone %u, on the screen %u, owner %u, stream %u", told[0] = is.session, told[1] = is.status, told[2] = is.owner, told[3] = is.stream);
   await_word();
   int phone = is.session == 3 || is.session == 4;
-  static int refused;                                  /* then the page says that it is out of reach */
   if (crashed && !ending && (int)(GetTickCount() - crashed) > DYING_MS) { crashed = 0; new_size = !theirs; LOG("[car] the program goes on after all%s", theirs ? "" : ": the full size again"); }
   int size = refused ? 0 : crashed ? carplay_size : sizes();
   undo_settings = size == 2 || size == 3 ? is.settings : 0; undo_told = size == 1 || size == 2 ? is.told : 0;
