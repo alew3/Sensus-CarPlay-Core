@@ -48,7 +48,9 @@ app. `DiPO.exe` writes 0, 1 or 2 at `INPUT + 0x40` with each such word, so the c
 gone: not before one second, and after five in any case.
 
 Before the call, `take()` notes the screen as the phone's already. Then `DiPO.exe` asks the iPhone, but does not ask the menu to switch to
-the car's own CarPlay page, which would end the app.
+the car's own CarPlay page, which would end the app. Before the iPhone takes the screen it may say once more that the car has it, which undoes that note: seen once in a car, within 44 ms after it was asked,
+where a route had just gone on. The menu switched to the car's own page, and the app was ended. So until the stream runs `note_on()` puts the note there again within 4 ms, unless the menu has said something
+else. If the iPhone takes the screen sooner than that after its word, the app is still ended.
 
 When the menu says something else (camera, call, message), the screen is the car's. The core waits, and asks again afterwards.
 
