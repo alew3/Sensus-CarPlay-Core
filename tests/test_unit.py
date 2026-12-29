@@ -17,7 +17,7 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-STORIES = ["show", "small", "menu", "jam", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again", "tile", "smalltile", "rival", "connecting", "wrongplaces", "show_new", "menu_new", "leave_new", "tile_new", "other_new", "connecting_new", "wrongplaces_new",
+STORIES = ["show", "small", "menu", "popup", "jam", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again", "tile", "smalltile", "rival", "connecting", "wrongplaces", "show_new", "menu_new", "leave_new", "tile_new", "other_new", "connecting_new", "wrongplaces_new",
            "map", "mapchip", "mapkeys", "mapslow", "mapother", "map_new", "mapdown", "maptries", "mapback", "mapwrong", "mapdeaf", "maptaken", "share", "shareknown", "shareother", "sharedown", "sharetwice", "early4", "direct", "directother", "directfew", "directstart", "sorting", "reverse", "reverse_call", "reverse_dark", "reverse_short", "reverse_end", "reverse_new", "lateword", "replug", "sametime", "lateend", "twice", "twice_word", "queuelock"]
 STORIES += [s + "_30" for s in ("plane", "small", "menu", "jam", "playerless", "lateend", "silent", "nothing", "gone", "stale", "other", "wrongplaces", "closed", "refused", "back", "busy", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again",
                                 "rival", "connecting", "nextphone", "away", "strange", "handed", "nolist", "toolate", "slow", "race", "race2", "covered", "coveredlong", "camerastream", "camerarace", "cameratwice", "camerafirst", "reverse", "reverse_call", "reverse_short", "reverse_end", "reverse_late", "reverse_twice", "reverse_left", "reverse_cross", "reverse_pending", "owner2", "reverse_gap", "reverse_jam", "reverse_popup", "camerahomesees", "camerahome", "camerahomeback", "camerahomecall", "camerahomeend", "camerahomeother", "camerahomeunplug", "saysno", "notjoined", "nokey", "opening", "twice", "notmade", "queuelock",
@@ -1708,6 +1708,20 @@ def menu():
     live(); Car.menu(3); place(2); advance(1500)
     check("the unit's own CarPlay view comes: nothing is said against it", Car.says[-1] == 3 and Car.get(Car.STATUS) == 3 and Car.stream, Car.says)
     check("the menu was never asked to switch", not Car.asked_menu)
+
+
+def popup():
+    """a message of the car's, as when something is plugged in: 1.3 seconds later the unit has put this app from full view on the home screen, and the message is over 0.4 seconds after that (in the log of a car). The page
+    goes back to full view by itself after a loan of the screen, so it is told of one"""
+    start(); place(4); press(2, 1); advance(900)
+    def message(there=1300, over=450): Car.menu(5); advance(there); place(3); advance(over); lent = props["lent"]; Car.menu(6); advance(500); return lent
+    for there, over in ((1300, 450), (1060, 710), (1340, 200)):
+        check("it is told while the message is there, and after it", (message(there, over), props["lent"]) == (1, 2), props); place(4); advance(1500); check("not for long: home is pressed later than that", props["lent"] == 0, props)
+    place(3); advance(500); check("opened in the tile, where it was put: nothing is said", (message(), props["lent"]) == (0, 0), props); place(4); advance(500)
+    Car.menu(5); advance(1300); place(2); advance(100); Car.menu(3); advance(600); check("the car's own CarPlay page is opened meanwhile: that stays", props["lent"] == 0, props)
+    Car.menu(6); advance(300); place(4); advance(500); Car.menu(5); advance(1300); place(3); Car.menu(1); advance(1500); check("a call comes: it is not over yet", props["lent"] == 1, props); Car.menu(6); advance(300); check("but then", props["lent"] == 2, props)
+    place(4); Car.connect(); advance(1500); live(); advance(1000); Car.menu(5); advance(1300); place(3); advance(450); Car.menu(6); advance(300)
+    check("the same with CarPlay on the screen", props["lent"] == 2, props); place(4); check("and CarPlay is in full view again", until(lambda: props["live"] == 2 and drawn.get("at") == place_of(10, 56, 748, 856), 5000) and not Car.asked_menu, (props, drawn, Car.asked_menu))
 
 
 def jam():
