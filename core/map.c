@@ -252,14 +252,13 @@ static void step_aside(const char *why)
   if (!slow++) { LOGE("[map] the middle screen falls behind beside it (%s): not drawn any more", why); display_show(0); }
   else { LOGE("[map] and still does (%s): not decoded any more either", why); stop(); over = 1; }
 }
-/* at once: pictures of the middle screen wait for their decoder, which loses them, and with them the stream, when 24 do. Not in its first three
- * seconds, as they wait there until the decoder is open */
+/* at once: pictures of the middle screen wait for their decoder. Not in its first three seconds, as they wait there until the decoder is open */
 static void look_at_middle(u32 now)
 {
   static u32 live_since, full_since;
   if (carplay_live != LIVE_YES) { live_since = full_since = 0; return; }
   if (!live_since) live_since = now | 1;
-  if (!stream || slow > 1 || now - live_since < 3000 || video_room() >= 14) { full_since = 0; return; }
+  if (!stream || slow > 1 || now - live_since < 3000 || video_waits() <= 10) { full_since = 0; return; }
   if (!full_since) full_since = now | 1;
   if ((int)(now - full_since) >= (slow ? 300 : 100)) { full_since = 0; step_aside("its pictures wait"); }
 }

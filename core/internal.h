@@ -105,6 +105,7 @@ extern volatile int video_failed;                      /* 1: the decoder cannot 
 void video_start(int width, int height, int crop_x, int crop_y, int crop_w, int crop_h);     /* a new stream */
 void video_push(const u8 *p, u32 n, u32 ts, int config);
 int video_room(void);                                  /* how many more video_push takes now */
+int video_waits(void);                                 /* how many wait for the decoder */
 void video_stop(void);
 void video_closed(void);                               /* waits until it is */
 void map_closed(void);

@@ -114,6 +114,10 @@ The core reads along without taking anything out. But the decoder of the car's p
 a thread that is more urgent than the player, takes large pictures out before the player sees them. The player then goes on waiting for its
 first picture. Pictures in the car's own size are left to it.
 
+Whoever writes the ring does not wait then, so all has to be read in time. The ring holds 450 KB. An adapter in the iPhone's place keeps what its iPhone draws until it has the screen for it, and sends all of that at once: in a
+car 48 pictures within 0.11 seconds, 60 and 61 within 0.6. The decoder needed up to a tenth of a second to come to the first one, and the ring ran over before that. So up to 128 pictures can wait for the decoder
+(`SLOTS` in `video.c`). With 24, pieces were lost two times of three, and the phone had to be asked again: two seconds without a picture. Mostly one or two wait.
+
 ## 4. Decoding and drawing
 
 * The decoder is the car's: Renesas OpenMAX IL, `libomxr_core.dll`, component `OMX.RENESAS.VIDEO.DECODER.H264`.
