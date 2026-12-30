@@ -272,10 +272,15 @@ and ended the session (in a car). It asks for SETUP first and for `/info` a tent
 
 **An adapter that mixes up the two screens is told of one.** It is known by its picture: the middle screen comes in 640 × 384, which no iPhone is told for it. `guard()` sees the size of each stream as it begins, so this is
 noticed on the car's own CarPlay page too, with the app closed behind it. What it says of itself in its first SETUP is made into
-one number: which of 24 words are there, the numbers of its AirPlay and its system, and whether its address was made as Linux does it. That number is kept (`data\map-not-0` to `-3`), and from its next connection
+one number: which of 24 words are there, the numbers of its AirPlay and its system, and whether its address was made as Linux does it. That number is kept (`data\map-one-0` to `-3`), and from its next connection
 on such an adapter is told of the middle screen only. All others have the map as ever. If that number is of no use, as an iPhone says the same of itself or the adapter says something else each time, the map is turned
 off (`DIM_MIXED_UP`). In a car an adapter had 10 of the words, the numbers 566, 0 and 19, and an address as Linux makes it, the same each time. An iPhone there had 13 words and 1015, 27 and 24. While the map is turned off
 nothing is known of who connects, as `DiPO.exe` is left alone then.
+
+**An adapter is told which screen is which.** A real Audi says of its second screen that its `type` is 111, the number of its stream, and that its `name` and `properties` are `Instrument Cluster`; the open software for adapters
+[CatPlay](https://github.com/catplay-labs/catplay) has such an answer among its tests, and goes by the `type`. So `labels()` in `inside.c` says the same to an adapter, and to one that has not said what it is. An iPhone on the cable does without, and is
+told what it always was. Whether that helps an adapter that mixes the two up is not known yet: some have no second screen in their software at all. So each one that was known for it may try once more with this version. If its
+picture comes in the map's size again, it is told of one screen from its next connection on, as before. That the type could matter is an idea of [ppftt's](https://github.com/ppftt/carplay-test).
 
 **No picture may be left out.** The iPhone sends one whole picture by itself, the first. If it is gone, as when the app is opened while the iPhone is
 connected, `ask_for_key()` in `map.c` asks for another with `forceKeyFrame`. The screen's `uuid` has to be in `params`: beside the type, as

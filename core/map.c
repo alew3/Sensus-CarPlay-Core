@@ -132,6 +132,7 @@ static int install(void)                               /* 1: it is there; 0: not
   fmt(p->areas, sizeof p->areas, "viewAreas"); fmt(p->key_first, sizeof p->key_first, "initialViewArea"); fmt(p->key_safe, sizeof p->key_safe, "safeArea");
   fmt(p->key_x, sizeof p->key_x, "originXPixels"); fmt(p->key_y, sizeof p->key_y, "originYPixels"); fmt(p->show, sizeof p->show, "showUI");
   fmt(p->id, sizeof p->id, "b8000000-5056-4d41-8000-0000000000b8");
+  fmt(p->key_uid, sizeof p->key_uid, "uid"); fmt(p->key_kinds, sizeof p->key_kinds, "properties"); fmt(p->cluster, sizeof p->cluster, "Instrument Cluster");
   fmt(p->url, sizeof p->url, "%s", URL);
   for (int i = 0; i < INSIDE_WORDS; i++) fmt(p->words[i], sizeof p->words[i], "%s", WORDS[i]);
   memcpy(mine + data, (const void *)from, code);
@@ -271,7 +272,8 @@ static void known_ones(int keep)
 {
   for (int i = 0; i < INSIDE_KNOWN; i++) {
     wchar_t name[16];
-    wsprintfW(name, L"map-not-%d", i);
+    wsprintfW(name, L"map-not-%d", i); keep_mark(name, 0);      /* of the versions that told no adapter which screen is which: each of those may try once more */
+    wsprintfW(name, L"map-one-%d", i);
     if (!keep) not_for[i] = noted(name, 0); else if (not_for[i]) noted(name, not_for[i]); else keep_mark(name, 0);
   }
 }
@@ -504,6 +506,8 @@ void map_beat(u32 now, int session)                    /* session: 3, 4: an iPho
     }
     if (is.asked != was.asked) asks_for_map = it.who;
     if (is.infos != was.infos) {
+      u32 label = 0;
+      if (dipo_peek(AT(labelled), &label, 4)) LOG("[map] told of the second screen %s", label ? "as an adapter: that it is of type 111, and the instrument cluster" : "as an iPhone: not of which type it is");
       told = dim_rate; since = now;
       map_trying(1);
       if (!phone && (!tries_at || now - tries_at > 5000)) { tries_at = now | 1; tries++; }

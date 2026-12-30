@@ -2,7 +2,7 @@
 #pragma once
 #include "two.h"
 
-enum { INSIDE_MAGIC = 0x50414D38, INSIDE_ROOM = 512 << 10, INSIDE_RING = 1 << 20, INSIDE_SETTINGS = 512 };      /* the magic is raised with every change of this file or of inside.c */
+enum { INSIDE_MAGIC = 0x50414DA1, INSIDE_ROOM = 512 << 10, INSIDE_RING = 1 << 20, INSIDE_SETTINGS = 512 };      /* the magic is raised with every change of this file or of inside.c */
 enum { INSIDE_KNOWN = 4, INSIDE_WORDS = 24, INSIDE_NUMBERS = 3 };      /* adapters that are known; the words that who_is() looks for, the first few of them with their numbers */
 enum { HOOK_INFO, HOOK_SESSION, HOOK_SETUP, HOOKS };
 enum { DO_THREAD, DO_WAIT, DO_CLOSE, DO_BAD, DO_SLEEP, DO_ACCEPT, DO_RECV, DO_CLOSESOCKET, DO_IOCTL, DO_SELECT, DOES };
@@ -61,6 +61,9 @@ typedef struct {
   volatile u32 put_two, taken_two;                     /* reports: written by the app, taken by the thread */
   u8 report[TWO_THINGS][TWO_REPORT], sent[TWO_THINGS][TWO_REPORT];
   u32 desc_thing[TWO_WORDS + (TWO_DESC + 3) / 4], thing[TWO_THINGS][TWO_WORDS + TWO_REPORT / 4];      /* data objects, made after the car's own */
+  /* which screen is which, see labels() in inside.c */
+  char key_uid[4], key_kinds[12], cluster[20];
+  volatile u32 labelled;                               /* 1: whoever asked last was told that too */
 } inside;
 
 #ifdef __cplusplus

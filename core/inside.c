@@ -97,6 +97,18 @@ HERE static u32 a_list(inside *p, u32 dict, u32 key)
   return e ? 0 : list;
 }
 
+/* An adapter for CarPlay without a cable has to find out which of the two screens is which. One in a car took the second for the first. A real Audi says of its second screen
+ * that its stream is the one of type 111 and that it is the "Instrument Cluster", and adapters pass the map on there. So an adapter is told that too. An iPhone on the cable
+ * does without, and is told what it always was. The type is an idea of ppftt's: https://github.com/ppftt/carplay-test */
+HERE static void labels(inside *p, u32 screen)
+{
+  u32 list = FN(f3, LIB(LIST_NEW))(0, 0, LIB(LIST_VALUES)), key = text(p, p->names[N_NAME]), uid = text(p, p->key_uid), kinds = text(p, p->key_kinds), cluster = text(p, p->cluster);
+  number(p, screen, K_TYPE, MAP_STREAM);
+  if (uid) word(p, screen, uid, p->id);
+  if (list && key && kinds && cluster) { FN(f2, LIB(LIST_ADD))(list, cluster); FN(f3, LIB(DICT_SET))(screen, kinds, list); FN(f3, LIB(DICT_SET))(screen, key, cluster); }
+  drop(p, cluster); drop(p, kinds); drop(p, uid); drop(p, key); drop(p, list);
+}
+
 /* This code stays in DiPO.exe when Lysview has gone, and CarPlay is then for the car's own page. An iPhone that is told of a second screen does not mind, but an
  * adapter for CarPlay without a cable took it for the first: that page got a picture of 640x384. So a phone is told only while there is somebody to take the
  * map. Lysview says when it goes. If it was ended by force it could not, and is just not heard of any more. */
@@ -329,9 +341,10 @@ HERE u32 inside_on_info(inside *p, u32 *r)
 {
   u32 go_on = LIB(0x74540), *kept = r + 13 + 0x58 / 4;
   if (r[1] != LIB(K_VEHICLE) || kept[8] != LIB(0x7594)) return go_on;
-  u32 way = p->two && kept[1] && heard(p) ? way_for(p) : 0;      /* only while the app is there, as with the map: nobody else sends for two. Before offers(), which takes note of this /info */
+  u32 way = kept[1] && heard(p) ? way_for(p) : 0;      /* only while the app is there, as with the map: nobody else sends for two. Before offers(), which takes note of this /info */
+  u32 label = way && (p->why == FOR_ADAPTER || p->why == FOR_UNKNOWN);
   p->told_two = 0;
-  if (way) { p->step = two_fingers(p, way, kept[1]); p->told_two = p->step == TWO_DONE ? way : 0; p->tried++; }
+  if (way && p->two) { p->step = two_fingers(p, way, kept[1]); p->told_two = p->step == TWO_DONE ? way : 0; p->tried++; }
   if (!offers(p, 0, 0)) return go_on;
   u32 answer = kept[1], screens = a_list(p, answer, K_DISPLAYS), d = screens ? dictionary(p) : 0;
   if (!d) { p->error = 1; return go_on; }
@@ -341,6 +354,8 @@ HERE u32 inside_on_info(inside *p, u32 *r)
   u32 key = text(p, p->key_url);
   if (key) word(p, d, key, p->url);
   drop(p, key);
+  if (label) labels(p, d);
+  p->labelled = label;
   if (areas(p, d)) FN(f2, LIB(LIST_ADD))(screens, d); else p->error = 1;
   drop(p, d);
   features(p, answer, LIB(K_EXTENDED));

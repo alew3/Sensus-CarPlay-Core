@@ -27,6 +27,7 @@ Its source code goes with every copy, or is offered where the copy came from.
 The iPhone's map on the driver display comes from Lysview 2.0 (https://github.com/Zephyre195/lysviewv2.0) by Zephyre195, changed here. It is decoded
 with the H.264 decoder of FFmpeg 7.1.6 (https://ffmpeg.org), unmodified, by the FFmpeg developers: GNU Lesser General Public License 2.1 or later, see
 "ffmpeg-COPYING.LGPLv2.1". Its source is in third_party/ffmpeg.
+That an adapter for CarPlay without a cable is told the type of the second screen is an idea of ppftt's (https://github.com/ppftt/carplay-test).
 
 The small runtime and CE build tools are by X119 and OpenIHU contributors: see openihu.txt (MIT).
 Credit to sls13n for Sensus Qt interface research (MIT).
