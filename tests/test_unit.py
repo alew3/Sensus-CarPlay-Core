@@ -17,9 +17,9 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-STORIES = ["show", "small", "menu", "jam", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again", "tile", "smalltile", "rival", "connecting", "wrongplaces", "show_new", "menu_new", "leave_new", "tile_new", "other_new", "connecting_new", "wrongplaces_new",
+STORIES = ["stickphone", "show", "small", "menu", "jam", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again", "tile", "smalltile", "rival", "connecting", "wrongplaces", "show_new", "menu_new", "leave_new", "tile_new", "other_new", "connecting_new", "wrongplaces_new",
            "map", "mapchip", "mapkeys", "mapslow", "mapother", "map_new", "mapdown", "maptries", "mapback", "mapwrong", "mapdeaf", "maptaken", "share", "shareknown", "shareother", "sharedown", "sharetwice", "early4", "direct", "directother", "directfew", "directstart", "sorting", "reverse", "reverse_call", "reverse_dark", "reverse_short", "reverse_end", "reverse_new", "lateword", "replug", "sametime", "lateend", "twice", "twice_word", "queuelock"]
-STORIES += [s + "_30" for s in ("plane", "small", "menu", "jam", "playerless", "lateend", "silent", "nothing", "gone", "stale", "other", "wrongplaces", "closed", "refused", "back", "busy", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again",
+STORIES += [s + "_30" for s in ("stickphone", "plane", "small", "menu", "jam", "playerless", "lateend", "silent", "nothing", "gone", "stale", "other", "wrongplaces", "closed", "refused", "back", "busy", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again",
                                 "rival", "connecting", "nextphone", "away", "strange", "handed", "nolist", "toolate", "slow", "race", "race2", "covered", "coveredlong", "camerastream", "camerarace", "cameratwice", "camerafirst", "reverse", "reverse_call", "reverse_short", "reverse_end", "reverse_late", "reverse_twice", "reverse_left", "reverse_cross", "reverse_pending", "owner2", "reverse_gap", "reverse_jam", "reverse_popup", "camerahomesees", "camerahome", "camerahomeback", "camerahomecall", "camerahomeend", "camerahomeother", "camerahomeunplug", "saysno", "notjoined", "nokey", "opening", "twice", "notmade", "queuelock",
                                 "rejoin", "rejoinpause", "rejoinsilent", "rejoinmutekept", "rejoinagain", "rejoinagain2", "rejoinagain3", "rejoinagain4", "rejoinagain5", "rejoinagain6", "rejoinagain7", "rejoincall", "rejoinlost", "rejoinself", "rejoinpulled", "rejoinend", "rejoinyank", "rejoinlate", "rejoinjam", "rejointired", "rejoinmark", "rejoinmend", "rejoinmend2", "stillfull", "notfull", "beginjam", "beginlost", "crossed", "rejoincamera", "rejoinpending", "rejoincovered", "rejoinring", "rejoinonce", "rejoinoff", "rejoinother", "otherphone", "rejoinendjam",
                                 "drawnwell", "drawncut", "drawnturn", "drawnpile", "drawnfails", "drawnslower",
@@ -335,7 +335,9 @@ def on_call(_uc, at, _size, _):
         except OSError: r, last_error = 0xFFFFFFFF, 2
     elif n == "ReadFile": d = files[arg(0)].read(arg(2)); uc.mem_write(arg(1), d); w32(arg(3), len(d)); r = 1
     elif n == "WriteFile":
-        text = bytes(uc.mem_read(arg(1), arg(2))); files[arg(0)].write(text); w32(arg(3), arg(2)); r = 1
+        text = bytes(uc.mem_read(arg(1), arg(2))); f = files[arg(0)]; f.write(text); w32(arg(3), arg(2)); r = 1
+        if Stick.has(f): Stick.wrote.append(int(now))
+        if Stick.has(f) and Stick.takes: return pause("WriteFile", now + Stick.takes, None, lambda: 1)
         if STORY == "rejoinpending" and b"session is to end" in text and not Car.pended:      # the menu says "camera", and DiPO.exe has not come to it yet. It never does if the app's call takes its place
             Car.pended = True; w32(Car.QUEUE + 20, 0, 0); soon_done.append((now + 60, lambda: Car.said(0) if (u32(Car.QUEUE + 20), u32(Car.QUEUE + 24)) == (0, 0) else Car.wiped.append(now)))
         if STORY == "rejoinyank" and b"next session is to begin" in text and Car.get(Car.SESSION) == 2: Car.unplug()
@@ -1137,6 +1139,13 @@ def place(state):
     emit("notifyWillSetWidgetState()"); advance(100); emit("notifyDidSetWidgetState()")
 
 
+class Stick:
+    """a USB stick: when it was written to, and how long each write takes"""
+    wrote, takes = [], 0
+    def has(f): return os.path.relpath(f.name, UNIT).startswith("UH")
+    def logs(): d = real("\\UH1\\CarPlay-logs"); return {f: open(os.path.join(d, f), "rb").read() for f in os.listdir(d)}
+
+
 def the_log():
     d = real(HOME + "data\\out")
     return "".join(open(os.path.join(d, f), encoding="latin-1", newline="").read() for f in sorted(os.listdir(d)) if re.match(r"view-\d+\.log", f))
@@ -1679,10 +1688,10 @@ def show():
     check("the touches' place is as before", struct.unpack_from("<4I", Car.mem, Car.INPUT + 0xC) == (10, 424, 748, 480) and Decoder.freed == 1 and props["live"] == 0)
     place(4); check("back in full view it goes on by itself", until(lambda: props["live"] == 2, 5000) and Car.says == [3, 6, 3])
     os.makedirs(real("\\UH1")); place(3); advance(7000); advance(4000); check("nothing is written to a stick", not os.listdir(real("\\UH1")))
-    os.makedirs(real("\\UH2\\CarPlay-logs")); put("\\UH2\\CarPlay-logs\\view-0001.log", b"old" * 99999); advance(25000); check("but to one with the folder for it: this log, once, with the speed", (t := open(real("\\UH2\\CarPlay-logs\\view-0001.log"), encoding="latin-1", newline="").read()) and len(t) > 2000 and the_log().startswith(t) and "large pieces" in t and re.search(r"\[delay\] a picture is decoded \d ms after it came \(at most \d+\), and drawn after \d ms", t) and re.search(r"\[speed\] a second: (59|60) came, (59|60) decoded, (59|60) drawn", t), t[-600:])
     check("DiPO.exe is called with both signals, and let go at once", not Car.waits and max(int(x) for x in re.findall(r"(?:done|taken in) after (\d+) ms", the_log())) < 20, re.findall(r".* after \d+ ms", the_log()))
     Car.unplug(); advance(600)
     check("the player was let go", Car.player == "none")
+    os.makedirs(real("\\UH2\\CarPlay-logs")); put("\\UH2\\CarPlay-logs\\view-0001.log", b"old" * 99999); advance(25000); check("but to one with the folder for it, when the iPhone is unplugged: this log, once, with the speed", (t := open(real("\\UH2\\CarPlay-logs\\view-0001.log"), encoding="latin-1", newline="").read()) and len(t) > 2000 and the_log().startswith(t) and "large pieces" in t and re.search(r"\[delay\] a picture is decoded \d ms after it came \(at most \d+\), and drawn after \d ms", t) and re.search(r"\[speed\] a second: (59|60) came, (59|60) decoded, (59|60) drawn", t), t[-600:])
     good = {bytes((7 * i + k) % 251 for i in range(748)) for k in range(251)}
     check("all pictures are whole, copied in either way", len(rows) > 2000 and all(row in good for row in rows), (len(rows), [i for i, row in enumerate(rows) if row not in good][:20]))
     into = [a for a in drawn["into"][::2]]
@@ -1854,6 +1863,20 @@ def early():
     place(4); live()
     check("a mark says that it is being tried", os.path.exists(real(HOME + "data\\full-try")))
     advance(60000); check("and is gone after a minute", not os.path.exists(real(HOME + "data\\full-try")))
+
+
+def stickphone():
+    """a stick with the folder for logs, and an iPhone, or an adapter, that is plugged in beside it. Files on such a stick were damaged in a car, which nothing explains yet: so it is left alone for as long"""
+    own = {"view-000%d.log" % i: b"run %d\r\n" % i + b"a line of an older run\r\n" * 9000 for i in (1, 2, 3)}; [put(HOME + "data\\out\\" + f, b) for f, b in own.items()]
+    def goes_on(): a = the_log(); return lambda: a.encode("latin-1") in b"".join(b for _, b in sorted(Stick.logs().items()))
+    os.makedirs(real("\\UH1\\CarPlay-logs")); start(); place(4); advance(12000); check("nothing is plugged in: it gets this run's log and the older ones", {f: b for f, b in Stick.logs().items() if f in own} == own and "view-0004.log" in Stick.logs(), {f: len(b) for f, b in Stick.logs().items()})
+    Car.connect(); advance(1000); Stick.wrote.clear(); advance(35000); check("an iPhone is there: nothing is written", Car.phone() and not Stick.wrote, Stick.wrote)
+    said = goes_on(); check("though there is more to say", not said()); Car.unplug(); advance(11500); check("it is unplugged: the stick gets what is new", said() and Stick.wrote, Stick.wrote)
+    shutil.rmtree(real("\\UH1")); os.makedirs(real("\\UH2\\CarPlay-logs")); Stick.wrote.clear(); Stick.takes = 300
+    d = real("\\UH2\\CarPlay-logs"); there = lambda: {f: open(os.path.join(d, f), "rb").read() for f in os.listdir(d)}
+    check("another stick, a slow one: it begins", until(lambda: len(Stick.wrote) >= 3, 12000), Stick.wrote); Car.connect(); advance(700); n = len(Stick.wrote); advance(30000)
+    check("one is plugged in in the middle of it: that ends within a moment, and nothing is open any more", len(Stick.wrote) == n and not [f for f in files.values() if hasattr(f, "name") and Stick.has(f)], (n, Stick.wrote))
+    Stick.takes = 0; Car.unplug(); advance(21000); is_ = there(); check("and it goes on when nothing is plugged in: all of them are there, whole", {f: b for f, b in is_.items() if f in own} == own and len(is_["view-0004.log"]) > 2000, {f: len(b) for f, b in is_.items()})
 
 
 def again():
