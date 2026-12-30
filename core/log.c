@@ -93,7 +93,8 @@ static DWORD log_thread(void *unused)
 }
 
 /* The logs, also to a USB stick on which somebody has made the folder that the app names: nothing goes to any other stick. A thread of its own,
- * as a stick may be slow. Of this run's log only what is new is added; `whole`: the file is written anew. */
+ * as a stick may be slow. Of this run's log only what is new is added; `whole`: the file is written anew.
+ * Nothing is written while an iPhone or an adapter is plugged in: a stick beside one was found damaged after a drive, and nothing explains that yet. */
 static void to_stick(const wchar_t *stick, const wchar_t *from, int whole)
 {
   static BYTE piece[16384];
@@ -105,7 +106,7 @@ static void to_stick(const wchar_t *stick, const wchar_t *from, int whole)
   HANDLE b = CreateFileW(path, GENERIC_WRITE, 0, 0, whole ? CREATE_ALWAYS : OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
   if (b != INVALID_HANDLE_VALUE) {
     SetFilePointer(a, (LONG)SetFilePointer(b, 0, 0, 2), 0, 0);
-    while (ReadFile(a, piece, sizeof piece, &n, 0) && n && WriteFile(b, piece, n, &put, 0) && put == n) ;
+    while (!phone_plugged() && ReadFile(a, piece, sizeof piece, &n, 0) && n && WriteFile(b, piece, n, &put, 0) && put == n) ;
     FlushFileBuffers(b);
     CloseHandle(b);
   }
@@ -125,6 +126,7 @@ static void logs_to_stick(const wchar_t *stick)
     for (int i = 1; i <= RUNS; i++) { wsprintfW(path, L"%s\\view-%04d.log", g_out, run - i); if (run > i) to_stick(stick, path, 1); }
   }
   to_stick(stick, file, !same);
+  if (phone_plugged()) last[0] = 0;                    /* one came in the middle of it: all of them once more when it has gone */
 }
 
 static DWORD stick_thread(void *unused)
@@ -134,6 +136,7 @@ static DWORD stick_thread(void *unused)
   touch_stack(4);
   for (;;) {
     Sleep(10000);
+    if (phone_plugged()) continue;
     HANDLE h = FindFirstFileW(L"\\UH*", &r);
     if (h == INVALID_HANDLE_VALUE) continue;
     do if (r.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) logs_to_stick(r.cFileName); while (FindNextFileW(h, &r));

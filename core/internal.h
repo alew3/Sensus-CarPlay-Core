@@ -10,6 +10,7 @@ typedef struct { int cs[8]; } lock;                    /* CRITICAL_SECTION */
 #define lock_in(l) EnterCriticalSection(l)
 #define lock_out(l) LeaveCriticalSection(l)
 HANDLE thread_start(const char *name, DWORD (*fn)(void *), void *arg, DWORD stack, int priority);     /* 251: normal; smaller is more urgent */
+int phone_plugged(void);                               /* an iPhone or an adapter, as far as DiPO.exe has said last; also one that is still connecting */
 void *dll_function(HANDLE dll, const char *name);      /* with a line in the log if it is not there */
 HANDLE dll_load(const char *name);
 extern void *(*copy_fast)(void *, const void *, size_t);    /* the unit's own memcpy */

@@ -343,6 +343,7 @@ static void await_word(void)                           /* at each look, whether 
   if (is.session != 2 && is.session != 3) { if (is.session != 4) put = 0; return; }
   if (!put && is.input && build->kind->words) put = poke_word(is.input + 0x40, NOT_YET);
 }
+int phone_plugged(void) { return is.session > 1; }
 static int word_came(void) { return !is.input || word(is.input + 0x40) != NOT_YET; }
 
 static u32 told_32(u32 client) { return client ? word(client + build->told) : 0; }
