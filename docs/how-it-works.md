@@ -50,6 +50,13 @@ gone: not before one second, and after five in any case.
 Before the call, `take()` notes the screen as the phone's already. Then `DiPO.exe` asks the iPhone, but does not ask the menu to switch to
 the car's own CarPlay page, which would end the app.
 
+To give the screen back, the core has "CarPlay" noted for a moment and then says "other". `DiPO.exe` passes over a word that it has noted already. So a
+"CarPlay" that the menu says in that moment is lost, and the car's own CarPlay page stays black. As one tap can close the app's page and open that one,
+the menu has a second for its word before the screen is given back (`word_may_come()`). This is done on an IHU 3.2 only. On a 3.0 the app's picture has
+ended the unit's own player, and `DiPO.exe` loads that one only before the first picture of a stream ([below](#the-order-that-worked)). If the iPhone kept
+the screen for that second, its stream would go on without a player, and the car's page would stay black for any "CarPlay" said in it. No car has
+shown that. It was seen only in the emulator, with a stand-in that was changed to do what is written there: the one in the tests lets that player live on.
+
 When the menu says something else (camera, call, message), the screen is the car's. The core waits, and asks again afterwards.
 
 Who has the screen is one state, `phase` in `core/carplay.c`: `IDLE` → `CONNECTING` → `WAITING` → `OURS` → `LENT` → `WAITING`. `LENT` is the camera, a call or a
