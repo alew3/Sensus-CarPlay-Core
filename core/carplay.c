@@ -1398,11 +1398,14 @@ static void turns(two_hand *s, int all)
   int n = 0;
   if (s->both && !is) LOG("[two] both are down, the first one for %d ms before", s->alone);
   if (s->looks >= 8 || (s->looks && (all || !s->both))) {
-    for (int i = 0; i < s->looks; i++) n += fmt(t + n, (int)sizeof t - n, " %d,%d+%d%s", s->look[i].x, s->look[i].y, s->look[i].ms, s->look[i].other == 3 ? "xy" : s->look[i].other == 2 ? "y" : s->look[i].other ? "x" : "");
+    for (int i = 0; i < s->looks; i++) n += fmt(t + n, (int)sizeof t - n, " %d,%d+%d%s", s->look[i].x, s->look[i].y, s->look[i].ms, s->look[i].other == 3 ? "on" : s->look[i].other == 2 ? "n" : s->look[i].other ? "o" : "");      /* o: taken the other way round; n: not turned */
     LOGD("[two]%s", t);
     s->looks = 0;
   }
-  if (is && !s->both) LOG("[two] not both any more; so far they went through the same height %d times, and %d times that the screen took for turning back", s->keep.through, s->keep.back);
+  if (s->end.news & 1) LOG("[two] not both any more: %s, the last %d dots were kept back; so far the screen has changed its mind %d times, and the hand leans like %s (%d)", s->end.fast ? "fast, so they went up at once" : "held for a moment", s->end.off, s->keep.flips, two_likely(s) < 0 ? "/" : "\\", s->keep.side);
+  if (s->end.news & 4) LOG("[two] the other one goes on by itself, %d ms after that", s->end.after);
+  else if (s->end.news & 2) LOG("[two] the other one went %d ms after it, %d dots further", s->end.after, s->end.further);
+  s->end.news = 0;
   is = s->both;
 }
 /* The iPhone that is connected was told of a touch screen for two fingers: it gets its touches from us, and no finger is named to DiPO.exe, which would send for one.

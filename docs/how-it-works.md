@@ -202,14 +202,21 @@ map on the driver display to be on, as it uses the same way into `DiPO.exe` ([be
 * **Sending.** `DiPO.exe` keeps the last touches of all fingers. The app reads them every 8 ms as before, but names none to `DiPO.exe`, which so sends nothing.
   `two.c` makes reports of them, by the rules for one finger: a tap needs the page's word, a swipe has to begin on the picture. Two fingers on the picture at once are always
   meant for it. A thread in `DiPO.exe` sends the reports as the command `hidSendReport`, for as long as that iPhone is connected.
-* **Turning.** In that car a map that was turned sometimes went the other way all at once. The likely reason, not a proven one: the screen sees two fingers as two rows and two columns of light
-  that they cover. When both are at the same height it cannot tell which column goes with which row, and may take two fingers that pass each other for two that turned back. So `follow()` in
-  `two.c` remembers how fast they came closer. If that would have taken them past each other, they are taken to have passed, whatever the screen says. If the screen was right 16 times as often as
-  it was wrong, it is believed. `carplay_two(2)` leaves all of this out, to compare the two in a car.
+* **Turning.** In that car a map that was turned sometimes went the other way all at once. The screen sees two fingers as two columns and two rows of light that they cover, and has to find out
+  which row belongs to which column: do the two lean like `/` or like `\`? By the car's log it knows that if one finger was there before the other and they came down clear of each other, and also
+  while they are turned past each other at some speed. It guesses if both come down in the same moment or one above the other, and after they were so for long. Then it is wrong every other
+  time, and mostly finds that out about 0.3 seconds after they have parted: the two change sides. So `leans()` in `two.c` tells the iPhone where they begin, and from then on by how much they
+  are turned. Where the screen can only guess, and says what this hand mostly does not do (a right one leans like `/`, which is learned), the map waits until that is clear, 0.35 seconds at
+  most. If the two change sides, it goes on from where it is. It is not turned either while one is above the other and they are close together, as in a map that is zoomed.
+  `carplay_two(2)` leaves all of this out, to compare the two in a car.
+* **Letting go.** A finger that comes off the glass seems to move, in that car mostly by 6 dots in the last 20 to 45 ms, and up to 29. The iPhone takes that for a push, and the map glides on. So what is
+  slow is told 45 ms later, which is 3 dots at most, and if the fingers go in that time it is never told (`follow()`). Two go up on the iPhone at once, as the first one does on the glass, and
+  0.1 seconds after the last move, so that no speed is left. If they were fast they go up at once: then the map is to glide. The second finger counts again if it goes on by itself.
 * **If the unit goes down with it**, it is turned off by itself: at once if only `DiPO.exe` has ended, else at the next start (the mark `two-try`).
 
 What a car has to tell is in the log, in lines with `[two]`. Descriptions are written there, and while both fingers are down how far the second one is from the first, as the screen says it:
-`130,52+17` is 130 to the right and 52 down, 17 ms after the last look, and an `x` or `y` behind it means that this was turned round. Where on the screen the fingers are is not written there.
+`130,52+17` is 130 to the right and 52 down, 17 ms after the last look. An `o` behind it means that they were taken to lean the other way, an `n` that the map was not turned then. A line for the
+end has how much was kept back, and whether they were fast. Where on the screen the fingers are is not written there.
 
 In the tile nothing is passed on, see the open questions.
 

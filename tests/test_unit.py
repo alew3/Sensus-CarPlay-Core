@@ -18,7 +18,7 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-STORIES = ["pinchway", "pinchturn", "pinchplain", "pinch", "pinchends", "pinchbeside", "pinchlooks", "pinchdown", "pinchnext", "pinchkept", "stickphone", "show", "small", "menu", "jam", "burst", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "newchance", "back", "busy", "leave", "endbusy", "crash", "own", "ownback", "ownrace", "ownend", "ownpage", "ownaway", "ownaside", "owntile", "ownopen", "ownstale", "ownlast", "ownturn", "ownkept", "ringlater", "faster", "clock", "swipes", "broken", "early", "again", "logs", "longlogs", "stickslow", "stickpulled", "stickfails", "stickfull", "longline", "gonelate", "leftalone", "healed", "tile", "smalltile", "rival", "connecting", "eager", "eagerlate", "eagerbusy", "eagerleft", "eagerown", "eagerfirst", "eageragain", "eagerthere", "eageraway", "secondword", "iphoneleaves", "popup", "eagertile", "eageropen", "keeps", "keepsold", "keepsnew", "keepsown", "keepsloan", "keepsloans", "keepsaway", "keepsmore", "keepsend", "keepsphone", "comesback", "wrongplaces", "show_new", "menu_new", "leave_new", "tile_new", "other_new", "connecting_new", "wrongplaces_new",
+STORIES = ["pinchway", "pinchturn", "pinchlift", "pinchplain", "pinch", "pinchends", "pinchbeside", "pinchlooks", "pinchdown", "pinchnext", "pinchkept", "stickphone", "show", "small", "menu", "jam", "burst", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "newchance", "back", "busy", "leave", "endbusy", "crash", "own", "ownback", "ownrace", "ownend", "ownpage", "ownaway", "ownaside", "owntile", "ownopen", "ownstale", "ownlast", "ownturn", "ownkept", "ringlater", "faster", "clock", "swipes", "broken", "early", "again", "logs", "longlogs", "stickslow", "stickpulled", "stickfails", "stickfull", "longline", "gonelate", "leftalone", "healed", "tile", "smalltile", "rival", "connecting", "eager", "eagerlate", "eagerbusy", "eagerleft", "eagerown", "eagerfirst", "eageragain", "eagerthere", "eageraway", "secondword", "iphoneleaves", "popup", "eagertile", "eageropen", "keeps", "keepsold", "keepsnew", "keepsown", "keepsloan", "keepsloans", "keepsaway", "keepsmore", "keepsend", "keepsphone", "comesback", "wrongplaces", "show_new", "menu_new", "leave_new", "tile_new", "other_new", "connecting_new", "wrongplaces_new",
            "map", "mapchip", "maphandles", "mapkeys", "mapslow", "mapother", "map_new", "mapagain", "mapdown", "mapmixed", "mapbehind", "mapaside", "mapforgets", "mapasks", "mapsame", "mapvaries", "mapkill", "mapleft", "maptries", "mapback", "mapwrong", "mapdeaf", "maptaken", "mapstale", "maporder", "mapleaves", "mapcut", "mapcomes", "mapolder", "mapend", "share", "shareknown", "shareother", "sharedown", "sharetwice", "early4", "direct", "directother", "directfew", "directstart", "sorting", "copying", "copydirect", "reverse", "reverse_call", "reverse_dark", "reverse_short", "reverse_end", "reverse_none", "reverse_new", "lateword", "replug", "nextphone", "sametime", "lateend", "twice", "twice_word", "queuelock", "pairs", "pairsfew", "pairsfull", "pairsshut"]
 STORIES += [s + "_30" for s in ("stickphone", "plane", "small", "menu", "jam", "playerless", "lateend", "silent", "nothing", "gone", "stale", "other", "wrongplaces", "closed", "refused", "newchance", "back", "busy", "leave", "crash", "endbusy", "own", "ownpage", "ownaway", "ownaside", "owntile", "ownopen", "ownstale", "ownlast", "ownturn", "ownkept", "ringlater", "faster", "clock", "swipes", "broken", "early", "again", "logs", "longlogs", "stickslow", "stickpulled", "stickfails", "stickfull", "longline", "gonelate", "leftalone", "healed",
                                 "rival", "connecting", "comesback", "nextphone", "away", "strange", "handed", "nolist", "toolate", "slow", "race", "race2", "covered", "coveredlong", "camerastream", "camerarace", "cameratwice", "camerafirst", "reverse", "reverse_call", "reverse_short", "reverse_end", "reverse_late", "reverse_twice", "reverse_left", "reverse_cross", "reverse_pending", "owner2", "reverse_gap", "reverse_jam", "reverse_popup", "camerahomesees", "camerahome", "camerahomeback", "camerahomecall", "camerahomeend", "camerahomeother", "camerahomeunplug", "saysno", "notjoined", "nokey", "opening", "twice", "notmade", "queuelock",
@@ -3627,10 +3627,10 @@ def pinch():
     check("that is now two fingers, each with its number, whether it touches, and where", bits == 96 and [(f, u, hi) for f, u, _, _, _, hi in fields] == [(f, u, hi) for f in (0, 1) for u, hi in ((0xD0038, 1), (0xD0033, 1), (0x10030, 748), (0x10031, 856))], fields)
     check("a tap arrives, by the app and not by DiPO.exe", both(), (sent(), Car.touches, Car.fingers))
     check("one that the page is not told of does not: it may be the unit's own", not both(told=False) and len(Dim.reports) == 2, sent(2))
-    n, then = len(Dim.reports), now; Car.touch(1, *[(350 - 6 * i, 500) for i in range(40)]); Car.touch(2, *[(400 + 6 * i, 600) for i in range(40)]); advance(1000); r = sent(n)
-    check("two fingers that part: first the one that came first, then both", r[0] == [(0, 1, 340, 444), (1, 0, 0, 0)] and r[1] == [(0, 1, 340, 444), (1, 1, 390, 544)], r[:3])
+    n, then = len(Dim.reports), now; Car.touch(1, *[(350 - 6 * i, 600) for i in range(40)]); Car.touch(2, *[(400 + 6 * i, 500) for i in range(40)]); advance(1000); r = sent(n)
+    check("two fingers that part: first the one that came first, then both", r[0] == [(0, 1, 340, 544), (1, 0, 0, 0)] and r[1] == [(0, 1, 340, 544), (1, 1, 390, 444)], r[:3])
     apart = [b[2] - a[2] for a, b in r[1:]]
-    check("they part all the way, without a jump back, and both go up where they were last", apart == sorted(apart) and apart[0] == 50 and apart[-1] == 50 + 12 * 38 and r[-1] == [(0, 0, 340 - 6 * 38, 444), (1, 0, 390 + 6 * 38, 544)], (apart, r[-1]))
+    check("they part all the way, without a jump back, and both go up where they were last", apart == sorted(apart) and apart[0] == 50 and apart[-1] == 50 + 12 * 38 and r[-1] == [(0, 0, 340 - 6 * 38, 544), (1, 0, 390 + 6 * 38, 444)], (apart, r[-1]))
     check("between the first and the last both touch in each", all(a[1] and b[1] for a, b in r[1:-2]) and len(r) >= 36, (len(r), r))
     check("and all that at once: the last one is there %d ms after they have gone" % (Dim.reports[-1][0] - then - 390), Dim.reports[-1][0] - then - 390 < 35, Dim.reports[-1][0] - then)
     check("DiPO.exe has sent none of it, and the page says that two were there", not Car.touches and not Car.fingers and now_is("two") == (4,), (Car.touches, props))
@@ -3659,8 +3659,8 @@ def pinchbeside():
     two_on(says=Dim.ADAPTER); cars, said = the_cars()["hidDevices"], Dim.told["hidDevices"]
     check("the car's own are named as they are, and one more", [x for x in said if x["uuid"] != "5056b900"] == cars and [x["uuid"] for x in said] == ["the keys", "5056b900", "the touch screen"], said)
     new = said[1]; check("it says the same as the car's, but for two fingers", {k: v for k, v in new.items() if k not in ("uuid", "hidDescriptor")} == {k: v for k, v in cars[1].items() if k not in ("uuid", "hidDescriptor")} and hid(new["hidDescriptor"])[0] == 96, new)
-    check("a tap arrives", both(), sent()); Car.touch(1, *[(350 - 6 * i, 500) for i in range(40)]); Car.touch(2, *[(400 + 6 * i, 600) for i in range(40)]); advance(1000); r = sent(2)
-    check("and two fingers do, by its own number", r[1] == [(0, 1, 340, 444), (1, 1, 390, 544)] and r[-1] == [(0, 0, 340 - 6 * 38, 444), (1, 0, 390 + 6 * 38, 544)] and {x["uuid"] for _, x in Dim.reports} == {"5056b900"}, r)
+    check("a tap arrives", both(), sent()); Car.touch(1, *[(350 - 6 * i, 600) for i in range(40)]); Car.touch(2, *[(400 + 6 * i, 500) for i in range(40)]); advance(1000); r = sent(2)
+    check("and two fingers do, by its own number", r[1] == [(0, 1, 340, 544), (1, 1, 390, 444)] and r[-1] == [(0, 0, 340 - 6 * 38, 544), (1, 0, 390 + 6 * 38, 444)] and {x["uuid"] for _, x in Dim.reports} == {"5056b900"}, r)
     goes(by_force=True); advance(16000); said = Dim.info()["hidDevices"]; check("the app was ended by force: whoever asks 16 seconds later is told what the car says", said == cars, said)
 
 
@@ -3698,39 +3698,59 @@ def pinchway():
     uc.mem_write(Dim.SESSION + 0x94 + 8, bytes.fromhex("FE80000000000000 021122FFFE334455")); again_on(); check("one that says all that an iPhone does, from an address as Linux makes it", way() == ("beside", "an adapter") and both(), (way(), the_log()[-900:]))
 
 
-MERGED = 14                                            # rows, or columns, closer than this are one for the screen
-def turning(angles, says=lambda x, y: (x, y), r=140):
-    """two fingers of a hand, seen from the first to the second at these angles, in whole turns, one every 10 ms; says: where the car's screen has the second one. Gives what the iPhone gets, and what it would get of a screen that is right"""
-    way = [(r * math.cos(2 * math.pi * a), r * math.sin(2 * math.pi * a)) for a in angles]; ends = lambda x, y: ((round(380 - x / 2), round(420 - y / 2)), (round(380 + x / 2), round(420 + y / 2)))
-    for finger in (0, 1): Car.touch(finger + 1, *[ends(*says(x, y))[finger] for x, y in way])
-    n = len(Dim.reports); advance(10 * len(way) + 300); return [(b[2] - a[2], b[3] - a[3]) for a, b in sent(n) if a[1] and b[1]], [(q[0] - p[0], q[1] - p[1]) for p, q in (ends(x, y) for x, y in way[:-1])]      # at the last one both go up
-def steady(turns, n=70): return [.06 + turns * i / n for i in range(n)]
-def turned(seen):
-    """how far that was, in whole turns, added up from one report to the next"""
-    a = [math.atan2(y, x) for x, y in seen]; return sum((v - u + math.pi) % (2 * math.pi) - math.pi for u, v in zip(a, a[1:])) / (2 * math.pi)
-def as_the_hand(way): got, hand = way; return abs(turned(got) - turned(hand)) < .03 and all(math.dist(a, b) < 40 for a, b in zip(got, got[1:]))
-def bounces(x, y): return abs(x) if abs(x) > MERGED else 0, abs(y) if abs(y) > MERGED else 0      # it never sees them go past each other: of two at the same height it says that they turned back
+def turning(angles, says=lambda i, x, y: (x, y), r=300, alone=4, rest=15):
+    """two fingers of a hand, seen from the first to the second at these angles, in whole turns, one every 10 ms, and then at rest; alone: so many looks the first one is there before the second;
+    says: where the car's screen has the second one, as seen from the first, at look i. Gives what the iPhone gets, and what the hand does"""
+    way = [(r * math.cos(2 * math.pi * a), r * math.sin(2 * math.pi * a)) for a in angles]; way += way[-1:] * rest; ends = lambda x, y: ((round(384 - x / 2), round(484 - y / 2)), (round(384 + x / 2), round(484 + y / 2)))
+    seen = [ends(*says(i, x, y)) for i, (x, y) in enumerate(way)]; n = len(Dim.reports); Car.touch(1, *[seen[0][0]] * alone, *[a for a, _ in seen]); advance(10 * alone); Car.touch(2, *[b for _, b in seen]); advance(10 * len(way) + 400); turning.looks += len(way) - 1
+    return [(b[2] - a[2], b[3] - a[3]) for a, b in sent(n) if a[1] and b[1]], [(q[0] - p[0], q[1] - p[1]) for p, q in (ends(x, y) for x, y in way[:-1])]      # at the last one both go up
+def steady(turns, n=140, start=.06): return [start + turns * i / n for i in range(n)]
+def steps(seen):
+    """by how much it is turned from one to the next, in whole turns"""
+    a = [math.atan2(y, x) for x, y in seen]; return [((v - u + math.pi) % (2 * math.pi) - math.pi) / (2 * math.pi) for u, v in zip(a, a[1:])]
+def evenly(seen): return max(abs(s) for s in steps(seen)) < 16 / 360      # degrees: a map does not leap
+def as_the_hand(way): got, hand = way; return abs(sum(steps(got)) - sum(steps(hand))) < .005 and got[-1] == hand[-1] and evenly(got)
+def wrong_at_first(i, x, y): return (-x, y) if i < 25 else (x, y)      # it has mixed up which is left and which is right, and finds that out 0.25 seconds later: so it did in a car
 
 
 def pinchturn():
-    """a map is turned with two fingers. The car's screen may take two that go past each other, at the same height or in the same column, for two that turn back"""
-    two_on(); way = turning(steady(1)); check("a screen that is right: once around, each look as it is", way[0] == [a for a, b in zip(way[1], [0] + way[1]) if a != b], way)
-    way = turning(steady(1), bounces); check("one that never sees them go past each other: once around too", as_the_hand(way), (turned(way[0]), way[0]))
-    way = turning(steady(-.8), bounces); check("and the other way round", as_the_hand(way), (turned(way[0]), way[0]))
-    for what, angles in (("before they are at the same height", [.09 + .05 * math.cos(2 * math.pi * i / 80) for i in range(80)]), ("just there", [.05 + .05 * math.cos(2 * math.pi * i / 80) for i in range(80)]), ("beyond it", [.02 + .06 * math.cos(2 * math.pi * i / 120) for i in range(120)])):
-        way = turning(angles); check("a hand that turns back, %s: so does the map" % what, as_the_hand(way) and abs(turned(way[0])) < .02, (turned(way[0]), way[0]))
-    check("after each both are up", sent()[-1][0][1] == sent()[-1][1][1] == 0, sent()[-2:]); advance(300); text = the_log()
-    lines = [l for l in text.splitlines() if re.search(r"\[two\] +-?\d+,", l)]; n = sum(len(re.findall(r"-?\d+,-?\d+\+\d+[xy]*", l)) for l in lines)
-    check("the log has how the two were to each other at each look, and what was turned round, but not where they were", n == 3 * 69 + 2 * 79 + 119 and any(re.search(r"\+10y", l) for l in lines) and any(re.search(r"\+10x", l) for l in lines) and not re.search(r"380|420|370|364", " ".join(l.split("]", 1)[1] for l in lines)), (n, lines[:3]))
-    check("and how often the screen was not right", re.search(r"went through the same height \d+ times, and 7 times that the screen took for turning back", text), [l for l in text.splitlines() if "not both any more" in l])
-    press(6, 2); advance(100); way = turning(steady(1), bounces); check("chosen on the page, at once: as the screen says, so the map turns back", abs(turned(way[0])) < .3 and now_is("two", "twoMode") == (4, 2), (turned(way[0]), props))
-    press(6, 1); advance(100); way = turning(steady(1), bounces); check("and the other again", as_the_hand(way) and now_is("twoMode") == (1,), (turned(way[0]), props))
+    """a map is turned with two fingers. The car's screen can only guess how they are to each other if they come down in the same moment or one above the other, and changes its mind later"""
+    two_on(); turning.looks = 0
+    check("the first one was there before the second: once around, and at rest each is where the screen has it", as_the_hand(way := turning(steady(1))), (sum(steps(way[0])), way[0][-3:], way[1][-1]))
+    check("and the other way round", as_the_hand(way := turning(steady(-.8))), (sum(steps(way[0])), way[0][-3:], way[1][-1]))
+    here = lambda: turning(steady(.12, 50, -.19), wrong_at_first, alone=0); got, hand = here(); s = steps(got); late = sum(steps(hand[25:]))
+    check("both at once, and the screen has them the wrong way round: the map does not turn until that is clear, not even the wrong way", evenly(got) and min(s) > -.003 and abs(sum(s) - late) < .01 and late > .05, (sum(s), late, min(s), got))
+    check("how far they are apart is right all the time", all(abs(math.hypot(*v) - 300) < 4 for v in got), got); check("after each both are up", sent()[-1][0][1] == sent()[-1][1][1] == 0, sent()[-2:]); advance(300); text = the_log()
+    lines = [l.split("]", 1)[1] for l in text.splitlines() if re.search(r"\[two\] +-?\d+,", l)]; looks = re.findall(r"(-?\d+),(-?\d+)\+\d+([on]*)", " ".join(lines))
+    check("the log has how the two were to each other at each look, and what the iPhone was not told, but not where they were", len(looks) == turning.looks and {k for _, _, k in looks} >= {"", "on"} and max(abs(int(v)) for l in looks for v in l[:2]) <= 301, (len(looks), turning.looks, lines[-3:]))
+    check("and how often the screen has changed its mind", re.search(r"so far the screen has changed its mind 1 times, and the hand leans like /", text), [l for l in text.splitlines() if "not both any more" in l])
+    press(6, 2); advance(100); got = here()[0]; check("chosen on the page, at once: as the screen says, so the map leaps", not evenly(got) and now_is("two", "twoMode") == (4, 2), (sum(steps(got)), props))
+    press(6, 1); advance(100); got = here()[0]; check("and the other again", evenly(got) and now_is("twoMode") == (1,), (sum(steps(got)), props))
+
+
+def pinchlift():
+    """two fingers come off the glass, in a car first the one and then the other, and seem to move as they do: the map stays where it is. If they are fast it glides on, as that is what it is for"""
+    two_on()
+    def ends(rest, slip, step=5, more=()):
+        """apart, at rest for so many looks, and off: the first one a little before the second. Gives the reports with their times, and when the first one went"""
+        a, b = [(300 - step * i, 560 + step * i) for i in range(20)], [(470 + step * i, 400 - step * i) for i in range(20)]; a += a[-1:] * rest; b += b[-1:] * rest; off = [(a[-1][0] + d, a[-1][1] - d) for d in slip], [(b[-1][0] - d, b[-1][1] + d) for d in slip]
+        n = len(Dim.reports); Car.touch(1, *[a[0]] * 4, *a, *off[0], (a[-1])); advance(40); then = now + 10 * (len(a) + len(slip)); Car.touch(2, *b, *off[1], *[(off[1] or b)[-1]] * 4, *more, b[-1]); advance(10 * (len(a) + len(more)) + 700)
+        return [(at, *on_glass(screens()[0]["hidDescriptor"], x["hidReport"])) for at, x in Dim.reports[n:]], then, (a[-1][0] - 10, a[-1][1] - 56, b[-1][0] - 10, b[-1][1] - 56)
+    r, then, last = ends(15, (4, 9, 14)); down = [x for x in r if x[1][1] and x[2][1]]; up = r[-1]
+    check("at rest, and off: what comes as they go is not told", (*down[-1][1][2:], *down[-1][2][2:]) == last, (down[-3:], last))
+    check("both go up at once, a moment after the first one did (%d ms), and not right after a move (%d ms)" % (up[0] - then, up[0] - down[-1][0]), up[1][1] == up[2][1] == 0 and all(a[1] == b[1] for _, a, b in r[1:]) and up[0] - then < 125 and up[0] - down[-1][0] >= 95, r[-4:])
+    r, then, last = ends(0, (), 9); down = [x for x in r if x[1][1] and x[2][1]]; up = r[-1]
+    check("fast to the end: they go up at once (%d ms), right after their last move" % (up[0] - then), up[1][1] == up[2][1] == 0 and up[0] - then < 25 and up[0] - down[-1][0] < 35 and (*down[-1][1][2:], *down[-1][2][2:]) == last, (r[-4:], last))
+    r, then, last = ends(15, (4, 9, 14), more=[(570 + 8 * i, 300) for i in range(20)]); alone = [x for x in r if x[1][1] and not x[2][1]][1:]
+    check("the second one stays, and moves on: that is one finger, from where it is by then", len(alone) > 8 and alone[-1][1][2] == 570 + 8 * 19 - 10 and r[-1][1][1] == r[-1][2][1] == 0 and alone[0][0] - then >= 150, (then, alone))
+    n = len(Dim.reports); Car.touch(1, *[(300 + 6 * i, 500) for i in range(20)], *[(414, 500)] * 15, (418, 500), (424, 500), (430, 500), (430, 500)); advance(900); r = sent(n); check("one finger: the same", r[-1][0][:3] == (0, 0, 404) and max(a[2] for a, _ in r) == 404, r[-3:])
+    text = the_log(); check("the log has how each ended", all(w in text for w in ("held for a moment, the last 14 dots were kept back", "fast, so they went up at once, the last 0 dots", "the other one goes on by itself", "the other one went 40 ms after it")), [l for l in text.splitlines() if "[two]" in l and "+10" not in l])
 
 
 def pinchplain():
     """that the turning is not to be corrected is kept for the next start too"""
     put(HOME + "data\\two", b"\1\0\0\0"); put(HOME + "data\\two-plain"); put(HOME + "data\\dim-60"); Dim.begin(); Dim.more = the_cars; start(); place(4); Dim.server(); advance(1500)
-    check("kept", now_is("two", "twoMode") == (1, 2), props); Dim.connect(pictures=20); Car.connect(); again_on.since = now; advance(1200); live(); advance(250); way = turning(steady(1), bounces); check("and used", now_is("two") == (4,) and abs(turned(way[0])) < .3, (turned(way[0]), props))
+    check("kept", now_is("two", "twoMode") == (1, 2), props); Dim.connect(pictures=20); Car.connect(); again_on.since = now; advance(1200); live(); advance(250); turning.looks = 0; got = turning(steady(.12, 50, -.19), wrong_at_first, alone=0)[0]; check("and used", now_is("two") == (4,) and not evenly(got), (got, props))
     press(6, 1); advance(100); check("the other is kept in its place", not os.path.exists(real(HOME + "data\\two-plain")) and os.path.exists(real(HOME + "data\\two")), os.listdir(real(HOME + "data")))
     press(6, 0); advance(100); check("off: nothing is", not [f for f in os.listdir(real(HOME + "data")) if f in ("two", "two-plain")], os.listdir(real(HOME + "data")))
 

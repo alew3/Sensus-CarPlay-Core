@@ -169,6 +169,9 @@ static touch list[60];
 static int listed, area[4] = { 10, 56, 374, 428 };
 static two_hand hand;
 static u8 last[TWO_REPORT];
+static u32 moved_at;                                   /* when the iPhone was last told of a move */
+static int strict;                                     /* no taps beside a finger that is down: those come and go by themselves */
+static int ups;                                        /* how often none was down any more */
 static void rule(int ok, const char *what) { if (!ok) { printf("two fingers: %s\n", what); exit(1); } }
 static void touched(u32 finger, u32 when, int down, int x, int y)
 {
@@ -186,13 +189,15 @@ static int look(u32 now, int pressed)                  /* gives how many reports
   for (int i = 0; i < n; i++) {
     const u8 *r = out[i];
     rule(memcmp(last, r, TWO_REPORT), "the same twice");
+    if (memcmp(last + 2, r + 2, 4) || memcmp(last + 8, r + 8, 4)) moved_at = now;
     rule(r[0] == 0 && r[6] == 1, "each has its own place");
+    rule(!strict || !(last[1] && last[7]) || r[1] == r[7], "two go up at once");
     for (int s = 0; s < 12; s += 6) {
       rule(r[s + 1] <= 1 && number(r, s + 2) <= 748 && number(r, s + 4) <= 856, "a place that there is not");
       if (last[s + 1] && !r[s + 1]) rule(!memcmp(last + s + 2, r + s + 2, 4), "one goes up where it was last");
       if (!last[s + 1] && !r[s + 1]) rule(!memcmp(last + s + 2, r + s + 2, 4), "one that is up does not move");
     }
-    memcpy(last, r, TWO_REPORT);
+    memcpy(last, r, TWO_REPORT); ups += !r[1] && !r[7];
   }
   free(out); free(t);
   return n;
@@ -219,14 +224,14 @@ static void two(void)
   t += 1000; for (int i = 0; i < 20; i++) { touched(1, (t += 10), 1, 110, 20 + 10 * i); rule(!look(t + 2, 0), "one that comes in from outside is the unit's own"); } touched(1, t += 10, 0, 110, 300); look(t, 0);
 
   t += 1000; touched(7, t, 1, 110, 156); rule(!look(t, 0), "one finger waits"); touched(9, t += 30, 1, 210, 256); rule(look(t, 0) == 2 && is(1, 200, 200, 1, 400, 400), "with a second one both go");
-  touched(5, t += 10, 1, 300, 300); rule(!look(t, 0), "a third one waits"); touched(9, t += 10, 0, 210, 256); rule(look(t, 0) == 2 && is(1, 200, 200, 1, 580, 488), "until one goes up");
-  touched(7, t += 10, 1, 120, 156); rule(look(t, 0) >= 1 && last[1] && number(last, 2) == 220, "the other one goes on");
-  rule(two_lift(&hand, out) == 1 && !out[1] && !out[7] && number(out, 2) == 220, "lifted where it was"); rule(two_lift(&hand, out) == 0, "once");
+  touched(5, t += 10, 1, 300, 300); rule(!look(t, 0), "a third one waits"); touched(9, t += 10, 0, 210, 256); rule(look(t, 0) == 3 && is(1, 200, 200, 1, 580, 488), "until one goes up: both go up on the iPhone, and the two that are down begin anew");
+  touched(7, t += 10, 1, 120, 156); touched(5, t, 1, 300, 300); rule(look(t, 0) >= 1 && last[1] && number(last, 2) == 220, "they go on");
+  rule(two_lift(&hand, out) == 1 && !out[1] && !out[7] && number(out, 2) == 220, "lifted where they were"); rule(two_lift(&hand, out) == 0, "once");
 
   anew(); look(t, 0); for (int i = 0; i < 60; i++) touched(1 + (i & 1), t + (u32)i, 1, 100 + i, 100 + i);
   for (int i = 0; i < 9; i++) look(t + 80, 0);
   rule(is(1, 2 * (158 - 10), 2 * (158 - 56), 1, 2 * (159 - 10), 2 * (159 - 56)), "a look that comes late has all, in more than one");
-  touched(1, t + 90, 0, 158, 158); touched(2, t + 90, 0, 159, 159); look(t + 91, 0); rule(!last[1] && !last[7], "and their end");
+  touched(1, t + 90, 0, 158, 158); touched(2, t + 90, 0, 159, 159); for (u32 i = 0; i < 15; i++) look(t + 91 + 8 * i, 0); rule(!last[1] && !last[7], "and their end");
 
   anew(); look(t = 4294900000u, 0);                    /* at random, also as all 32 bits of the clock begin anew */
   for (u32 i = 0; i < 60000; i++) {
@@ -237,85 +242,141 @@ static void two(void)
   look(t, 0); look(t += 31000, 0); rule(!last[1] && !last[7], "one of which nobody says that it has gone goes up at last");
 }
 
-/* two fingers of a hand that turns, 0 or 1 beside the middle of the picture, and what the car's screen makes of them: rows and columns that it always has right, but not always which
- * belongs to which. In dots of the iPhone, and in 1/256 of them; no sine is needed: each step turns the arrow from the first to the second by the same small angle */
-enum { RIGHT, BACK, GUESS };                           /* two that go past each other: it sees that; it says that they turned back; now this, now that */
-static int hx, hy, wrong_x, wrong_y, merges;
-static void hand_at(int angle, int r) { hx = r * 256; hy = 0; for (int i = 0; i < angle; i++) { hx -= hy / 32; hy += hx / 32; } wrong_x = wrong_y = 0; }      /* angle: in steps of 1/32 */
+/* two fingers of a hand, 0 or 1 beside the middle of the picture, and what the car's screen makes of them: how far they are apart along x and y it always has right, but not always how they lean.
+ * In dots of the iPhone, and in 1/256 of them; no sine is needed: each step turns the arrow from the first to the second by the same small angle. What it does here it did in a car */
+enum { LOOK = 14, WRONG = 1 };                         /* ms from look to look; it says that they lean the other way */
+static int hx, hy, hand_turned, told_turned, at_x = 200, at_y = 270;      /* the arrow; how far the hand, and what the iPhone knows, has turned in all, in 1/1024; the middle of the two */
+static u32 now_;
 static int half(int v) { return v >= 0 ? (v + 256) / 512 : -((-v + 256) / 512); }
-static int seen_as(int v, int wrong) { int d = 2 * half(v); return d < merges && d > -merges ? 0 : wrong ? -d : d; }
-static int gone, asked_for;                            /* how often the iPhone had the two the wrong way round, clear of being at the same height; how often they went past each other */
-static void turn(u32 *t, int steps, int every, int per, int screen, int back_at)      /* steps: of 1/32 of `per`; < 0: the other way round */
+static int told_x(void) { return number(last, 8) - number(last, 2); }
+static int told_y(void) { return number(last, 10) - number(last, 4); }
+static int bend(int ax, int ay, int bx, int by) { long long c = (long long)ax * by - (long long)ay * bx, d = (long long)ax * bx + (long long)ay * by; return ax * ax + ay * ay < 400 || bx * bx + by * by < 400 ? 0 : d > 0 ? (int)(c * 1024 / d) : 9999; }      /* nearer than 20 dots they have no direction */
+static void hand_at(int x, int y) { hx = x * 256; hy = y * 256; hand_turned = told_turned = 0; }
+static void moves(int turn, int longer)                /* by so many 1/256 */
 {
-  int way = steps < 0 ? -1 : 1, was_x = 0, was_y = 0;
-  touched(1, *t, 1, 200, 270); touched(2, *t, 1, 200 + seen_as(hx, wrong_x) / 2, 270 + seen_as(hy, wrong_y) / 2); look(*t, 0);
-  for (int i = 0; i < steps * way; i++) {
-    int x = hx, y = hy, to = back_at && i >= back_at ? -way : way;
-    hx -= to * (hy / (32 * per)); hy += to * (hx / (32 * per));
-    if ((x < 0) != (hx < 0)) { asked_for++; if (screen == BACK || (screen == GUESS && any(2))) wrong_x = !wrong_x; }
-    if ((y < 0) != (hy < 0)) { asked_for++; if (screen == BACK || (screen == GUESS && any(2))) wrong_y = !wrong_y; }
-    *t += (u32)every;
-    int sx = seen_as(hx, wrong_x), sy = seen_as(hy, wrong_y);
-    touched(1, *t, 1, 200 - sx / 4, 270 - sy / 4); touched(2, *t, 1, 200 - sx / 4 + sx / 2, 270 - sy / 4 + sy / 2); look(*t + any(8), 0);
-    int gx = number(last, 8) - number(last, 2), gy = number(last, 10) - number(last, 4);
-    rule(abs(gx) == abs(sx) && abs(gy) == abs(sy), "how far they are apart is as the screen says, always");
-    int tx = 2 * half(hx), ty = 2 * half(hy), clear = (merges > 24 ? merges : 24) + 8;
-    int rx = abs(tx) < clear ? 0 : (tx < 0) == (gx < 0) ? 1 : -1, ry = abs(ty) < clear ? 0 : (ty < 0) == (gy < 0) ? 1 : -1;
-    if (rx && was_x && rx != was_x) gone++;
-    if (ry && was_y && ry != was_y) gone++;
-    if (rx) was_x = rx;
-    if (ry) was_y = ry;
-  }
-  touched(1, *t += (u32)every, 0, 10, 56); touched(2, *t, 0, 10, 56); look(*t, 0); rule(!last[1] && !last[7], "and at the end both are up");
-  *t += 300;
+  int x = hx, y = hy;
+  hx += (-y * turn + x * longer) / 256; hy += (x * turn + y * longer) / 256;
+  hand_turned += bend(x / 64, y / 64, hx / 64, hy / 64);
 }
+static void shown(int says)                            /* one look at them */
+{
+  int x = says == WRONG ? -half(hx) : half(hx), y = half(hy), was_x = told_x(), was_y = told_y(), both = last[1] && last[7], up = ups;
+  touched(1, now_, 1, at_x - x / 2, at_y - y / 2); touched(2, now_, 1, at_x - x / 2 + x, at_y - y / 2 + y); look(now_, 0);
+  if (both && up == ups) { int b = bend(was_x, was_y, told_x(), told_y()); told_turned += b; rule(b < 274 && b > -274, "a map never leaps: 15 degrees at most from look to look"); }
+}
+static void go_on(int looks, int turn, int longer, int says) { while (looks--) { now_ += LOOK; moves(turn, longer); shown(says); } }
+static int as_far(void) { int x = told_x(), y = told_y(), a = 2 * half(hx), b = 2 * half(hy); long long d = (long long)x * x + y * y, e = (long long)a * a + b * b; return d - e < 6 * 860 && e - d < 6 * 860; }      /* 3 dots */
+static void come(int alone, int says)                  /* the first one so many ms before the second */
+{
+  now_ += 1000;
+  if (alone) { int x = says == WRONG ? -half(hx) : half(hx), y = half(hy); touched(1, now_, 1, at_x - x / 2, at_y - y / 2); look(now_, 0); now_ += (u32)alone; }
+  shown(says); rule(last[1] && last[7] && told_x() == (says == WRONG ? -2 : 2) * half(hx) && told_y() == 2 * half(hy), "it begins where the screen has them");
+}
+static void leave(void) { now_ += LOOK; touched(1, now_, 0, 200, 270); touched(2, now_, 0, 200, 270); for (int i = 0; i < 20; i++) look(now_ += 8, 0); rule(!last[1] && !last[7], "and at the end both are up"); }
+static int near_to(int a, int b) { return a - b < 60 && b - a < 60; }      /* 3.4 degrees */
 static void turns(void)
 {
-  static const int MERGED[] = { 0, 14, 30, 44 };
-  u32 t = 50000000;
-  anew(); look(t, 0); t += 100;
-  for (int m = 0; m < 4; m++) for (int per = 1; per < 4; per++) for (int r = 160; r <= 320; r += 80) for (int k = 0; k < 12; k++) {      /* 18 ms from look to look: 100, 50 and 33 degrees a second */
-    int from = 50 * (k / 3) + 18 + 7 * (k % 3);      /* a quarter turn is 50 of these steps: nobody can tell how two came to the same height if they come down there */
-    merges = MERGED[m];
-    memset(&hand.keep, 0, sizeof hand.keep); hand_at(from, r); gone = 0; turn(&t, 100 * per, 18, per, RIGHT, 0); rule(!gone && !hand.keep.back, "a screen that is right is left alone");
-    if (per == 3 || (per == 2 && r == 160)) continue;  /* slower than SLOWEST: the screen is believed */
-    hand_at(from, r); gone = 0; turn(&t, -100 * per, 18, per, BACK, 0); rule(!gone && hand.keep.back >= 2, "one that says that they turned back each time: not one is believed");
-    hand_at(from, r); gone = 0; turn(&t, 100 * per, 18, per, GUESS, 0); rule(!gone, "one that guesses");
+  strict = 1; now_ = 50000000; anew(); look(now_, 0);
+  /* one was there before the other, and they came down clear of each other: the screen knows, also when they go past each other. At rest each is exactly where it has it */
+  for (int way = -1; way < 2; way += 2) for (int fast = 6; fast < 16; fast += 3) for (int k = 0; k < 8; k++) for (int far = 0; far < 3; far++) {
+    static const int AT[8][2] = { { 80, -230 }, { 150, -200 }, { 200, -130 }, { 90, 230 }, { -85, 235 }, { -170, 170 }, { -230, -80 }, { 220, 90 } };
+    memset(&hand.keep, 0, sizeof hand.keep); hand_at(AT[k][0] * (4 + far) / 4, AT[k][1] * (4 + far) / 4); come(40, 0); go_on(60, way * fast, 0, 0); go_on(9, 0, 0, 0);
+    rule(told_x() == 2 * half(hx) && told_y() == 2 * half(hy) && !hand.keep.flips, "a screen that is right: as it says"); leave();
   }
-  rule(asked_for > 1000, "they went past each other often enough");
-  merges = 0; memset(&hand.keep, 0, sizeof hand.keep);
-  hand.keep.plain = 1; hand_at(10, 240); gone = 0; turn(&t, 100, 18, 1, BACK, 0); rule(gone >= 2, "plain: as the screen says, whatever that is"); memset(&hand.keep, 0, sizeof hand.keep);
-  for (int i = 0; i < 20; i++) { hand_at(10 + i, 240); gone = 0; turn(&t, 100, 18, 1, RIGHT, 0); rule(!gone, "right again and again"); }
-  hand_at(10, 240); gone = 0; turn(&t, 70, 18, 1, BACK, 0); rule(gone && hand.keep.back == 1, "then it is believed, also when it is wrong once");
-
-  /* two that are level all the time, as in most pinches, with a hand that is not still: each look is what the screen says */
-  memset(&hand.keep, 0, sizeof hand.keep);
-  for (int k = 0; k < 400; k++) {
-    int a = 60 + (int)any(60), y = 270, way = any(2) ? 1 : -1;
-    touched(1, t, 1, 200 - a, y); touched(2, t, 1, 200 + a, y); look(t, 0);
-    for (int i = 0; i < 60; i++) {
-      a += way * (int)any(4); if (a < 20) way = 1; if (a > 170) way = -1;
-      int y1 = y + (int)any(5) - 2, y2 = y + (int)any(5) - 2; t += 14 + any(8);
-      touched(1, t, 1, 200 - a, y1); touched(2, t, 1, 200 + a, y2); look(t, 0);
-      rule(is(1, 2 * (190 - a), 2 * (y1 - 56), 1, 2 * (190 + a), 2 * (y2 - 56)), "a level pinch: each finger is where the screen has it");
+  for (int left = 0; left < 2; left++) {               /* a right hand leans like "/", a left one like "\": that is learned from what is known */
+    int m = left ? -1 : 1;
+    memset(&hand.keep, 0, sizeof hand.keep);
+    if (left) for (int i = 0; i < 4; i++) { hand_at(-150, -200); come(40, 0); leave(); }
+    rule(two_likely(&hand) == -m, "which hand it is");
+    for (int k = 0; k < 6; k++) {
+      /* both come down at once, and it takes them the wrong way round: 0.3 seconds later it finds that out */
+      hand_at(m * (60 + 20 * k), -170 + 10 * k); come(0, WRONG); go_on(12, m * 5, 6, WRONG); rule(told_turned < 20 && told_turned > -20 && hand_turned * m > 200, "it says what is not likely: that waits");
+      go_on(8, m * 5, 6, WRONG); told_turned = hand_turned = 0; go_on(20, m * 5, 0, 0); go_on(9, 0, 0, 0); rule(near_to(told_turned, hand_turned) && as_far(), "it changes its mind: from there on as the hand"); leave();
+      /* and the right way round: nobody waits */
+      hand_at(m * (60 + 20 * k), -170 + 10 * k); come(0, 0); go_on(30, m * 5, 4, 0); go_on(9, 0, 0, 0); rule(told_x() == 2 * half(hx) && told_y() == 2 * half(hy), "it says what is likely: as it says"); leave();
+      /* one above the other, and the hand turns to where it leans as is not likely, which the screen has right */
+      hand_at(m * 4, -(260 + 15 * k)); come(20, 0); go_on(16, -m * 7, 0, 0); rule(told_turned < 90 && told_turned > -90, "it may be right, but that is not known yet"); go_on(22, 0, 0, 0);
+      told_turned = hand_turned = 0; go_on(20, -m * 7, 0, 0); go_on(9, 0, 0, 0); rule(near_to(told_turned, hand_turned) && as_far(), "it has not changed its mind for long: then it is right"); leave();
+      /* zoomed in, one above the other, and apart again: it has them the wrong way round, and finds that out */
+      hand_at(m * 90, -280); come(40, 0); go_on(24, m * -2, -12, 0); go_on(9, 0, 0, 0); hand_turned = told_turned = 0; go_on(30, 0, 0, 0); rule(!told_turned, "at rest");
+      go_on(14, m * 4, 14, WRONG); rule(told_turned < 90 && told_turned > -90, "as they part it says what is not likely"); go_on(30, 0, 5, 0); go_on(9, 0, 0, 0); rule(as_far(), "and then what is"); leave();
+      /* far from each other, but one above the other for long: the same */
+      hand_at(m * 120, -250 - 5 * k); come(40, 0); go_on(13, -m * 8, 0, 0); go_on(40, 0, 0, 0); hand_turned = told_turned = 0; go_on(14, m * 8, 0, WRONG); rule(told_turned < 90 && told_turned > -90 && hand_turned * m > 400, "for long above each other: it can only guess"); go_on(20, 0, 0, 0); rule(as_far(), "and changes its mind"); leave();
+      /* it changes its mind to what is not likely, and a second later back */
+      hand_at(m * 120, -250); come(0, 0); go_on(20, m * 4, 0, 0); go_on(9, 0, 0, 0); told_turned = 0; go_on(70, m * 1, 0, WRONG); rule(told_turned < 20 && told_turned > -20, "what it took back each time does not count");
+      hand_turned = 0; go_on(20, -m * 4, 0, 0); go_on(9, 0, 0, 0); rule(near_to(told_turned, hand_turned) && as_far(), "and it goes on from there"); leave();
+      /* it loses both for a moment, and has them the wrong way round afterwards */
+      hand_at(m * 140, -260); come(40, 0); go_on(20, m * 3, 0, 0); now_ += LOOK; touched(1, now_, 0, 200, 270); touched(2, now_, 0, 200, 270); look(now_, 0); now_ += 24; shown(WRONG); told_turned = hand_turned = 0;
+      go_on(20, m * 5, 0, WRONG); go_on(9, 0, 0, WRONG); rule(near_to(told_turned, hand_turned) && as_far(), "lost for a moment: they still lean as before"); leave();
     }
-    touched(1, t += 18, 0, 10, 56); touched(2, t, 0, 10, 56); look(t, 0); t += 300;
-  }
-  /* turned slowly, and a screen that is right: each look is its word, also while they are at the same height */
-  for (int k = 0; k < 40; k++) {
-    int y = 40;
-    for (; y >= -40; y -= 1 + any(2)) { touched(1, t, 1, 120, 270); touched(2, t, 1, 280, 270 + y); look(t, 0); rule(is(1, 220, 428, 1, 540, 428 + 2 * y), "a slow turn: each finger is where the screen has it"); t += 40 + any(8); }
-    touched(1, t, 0, 10, 56); touched(2, t, 0, 10, 56); look(t, 0); t += 300;
   }
   /* it gives each the number of the other, in the middle of it: the iPhone does not notice */
-  touched(1, t, 1, 100, 200); touched(2, t, 1, 300, 330); look(t, 0); t += 18; touched(1, t, 1, 102, 202); touched(2, t, 1, 298, 328); look(t, 0); rule(is(1, 184, 292, 1, 576, 544), "as the screen says");
-  t += 18; touched(1, t, 1, 296, 326); touched(2, t, 1, 104, 204); look(t, 0); rule(is(1, 188, 296, 1, 572, 540), "their numbers are swapped, and not the fingers");
-  /* one goes while the screen has them mixed up: the other one begins anew, from where it is then */
-  t += 18; touched(2, t, 0, 104, 204); look(t, 0); rule(is(0, 188, 296, 0, 572, 540), "one of two that are mixed up goes: both go up where they were");
-  t += 18; touched(1, t, 1, 296, 326); rule(!look(t, 0), "the other one is a new finger, and waits"); t += 18; touched(1, t, 1, 310, 340); rule(look(t, 0) == 2 && is(1, 600, 568, 0, 572, 540), "until it moves");
-  touched(1, t += 18, 0, 310, 340); look(t, 0); rule(is(0, 600, 568, 0, 572, 540), "and goes");
-  int looks = 0; hand.looks = 0; touched(1, t += 300, 1, 100, 200); look(t, 0); touched(2, t += 40, 1, 300, 330); look(t, 0); rule(hand.both && hand.alone == 40, "how long the first one was alone");
-  for (int i = 0; i < 30; i++) { touched(1, t += 18, 1, 101 + i, 200); look(t, 0); looks = hand.looks; } rule(looks == TWO_LOOKS && hand.look[1].x == 398 && hand.look[1].y == 260 && hand.look[1].ms == 18 && !hand.look[1].other, "what the log is told, and no more than there is room for");
+  memset(&hand.keep, 0, sizeof hand.keep); hand_at(200, -240); come(40, 0); go_on(9, 0, 0, 0); hx = -hx; hy = -hy; now_ += LOOK; { int x = told_x(), y = told_y(); shown(0); go_on(9, 0, 0, 0); rule(told_x() == x && told_y() == y, "their numbers are swapped, and not the fingers"); } leave();
+  /* what is turned against the fingers would be beside the picture: it is moved inside, and is as far apart as they are */
+  hand_at(4, -560); come(20, 0); go_on(18, -10, 0, 0); at_x = 295; at_y = 240; go_on(12, 0, 0, 0); rule(as_far(), "at the edge"); at_x = 100; go_on(12, 0, 0, 0); rule(as_far(), "at the other"); at_x = 200; at_y = 270; leave();
+  /* both at the same place, as the screen sees it: they have no direction, and get one as they part */
+  hand_at(0, 0); come(0, 0); go_on(5, 0, 0, 0); for (int i = 1; i < 20; i++) { hand_at(6 * i, -10 * i); now_ += LOOK; shown(0); } go_on(9, 0, 0, 0); rule(as_far(), "from the same place"); leave();
+  /* not to be turned round: as the screen says, whatever that is */
+  hand.keep.plain = 1; hand_at(90, -170); now_ += 1000; shown(WRONG); for (int i = 0; i < 60; i++) { now_ += LOOK; moves(5, 0); hand_turned = 0; last[7] = last[7]; int x = -half(hx), y = half(hy); if (i > 30) x = -x;
+    touched(1, now_, 1, 200 - x / 2, 270 - y / 2); touched(2, now_, 1, 200 - x / 2 + x, 270 - y / 2 + y); look(now_, 0); if (i > 20 && i < 30) rule((told_x() < 0) == (x < 0), "plain: as the screen says"); }
+  go_on(9, 0, 0, 0); rule(told_x() == 2 * half(hx) && told_y() == 2 * half(hy), "plain: exactly"); leave(); hand.keep.plain = 0;
+  for (int i = 0; i < 3000; i++) {                     /* whatever it says */
+    hand_at((int)any(600) - 300, (int)any(600) - 300); now_ += any(200);
+    if (any(2)) { touched(1, now_, 1, 200 - half(hx) / 2, 270 - half(hy) / 2); look(now_, 0); now_ += any(60); }
+    for (int k = 1 + (int)any(40); k; k--) { now_ += 1 + any(20); moves((int)any(41) - 20, hx > 80000 || hy > 80000 || hx < -80000 || hy < -80000 ? -9 : (int)any(21) - 10); shown(!any(4)); }
+    leave();
+  }
+}
+
+static int kept[4];                                    /* where the iPhone's two are */
+static void keep(void) { for (int i = 0; i < 4; i++) kept[i] = number(last, (i & 2 ? 8 : 2) + 2 * (i & 1)); }
+static int within(int dots) { for (int i = 0; i < 4; i++) { int d = number(last, (i & 2 ? 8 : 2) + 2 * (i & 1)) - kept[i]; if (d > dots || d < -dots) return 0; } return 1; }
+static void places(int a, int b, int c, int d) { touched(1, now_, 1, a, b); touched(2, now_, 1, c, d); look(now_, 0); }
+static void lifts(void)
+{
+  strict = 1; now_ = 90000000; anew(); look(now_, 0); now_ += 1000;
+  /* at rest, but for a dot. As they come off, first the one and then the other, their shadows change */
+  for (int who = 1; who < 4; who++) for (int rest = 6; rest < 30; rest += 5) for (int far = 3; far < 15; far += 3) {
+    places(140, 330, 250, 220); for (int i = 1; i < 12; i++) { now_ += LOOK; places(140 - 4 * i, 341, 250 + 5 * i, 231 - i); }
+    for (int i = 0; i < rest; i++) { now_ += LOOK; places(96 - (int)any(2), 341, 305, 220 + (int)any(2)); }
+    keep();
+    for (int i = 1; i < 4; i++) { now_ += 7; places(96 + (who & 1) * far * i / 3, 341, 305 - (who >> 1) * far * i / 3, 220 + (who >> 1) * far * i / 3); }
+    now_ += 7; touched(1, now_, 0, 200, 270); touched(2, now_, 1, 305 - far, 220 + far); look(now_, 0); u32 off = now_, up = 0;
+    for (int i = 0; i < 30; i++) { now_ += 8; if (i == 3) touched(2, now_, 0, 200, 270); else if (i < 3) touched(2, now_, 1, 305 - far, 220 + far); look(now_, 0); if (!up && !last[1]) up = now_; }
+    rule(within(6), "what comes as they go is not told"); rule(up && !last[7] && up - off <= 112 && up - moved_at >= 90, "they are held for a moment, and then both go up"); now_ += 300;
+  }
+  /* fast to the end: that is a push, and they go up at once. A little slower: they are held */
+  for (int step = 2; step < 12; step++) {
+    places(180, 330, 220, 220); for (int i = 1; i < 14; i++) { now_ += LOOK; places(180 - step * i, 330, 220 + step * i, 220); }
+    now_ += LOOK; touched(1, now_, 0, 200, 270); touched(2, now_, 1, 220 + step * 14, 220); look(now_, 0); rule(step > 2 ? !last[1] && !last[7] : last[1] && last[7], step > 2 ? "a push" : "not a push");
+    rule(step < 3 || number(last, 2) == 2 * (180 - step * 13 - 10), "with its last move"); u32 off = now_, up = 0;
+    for (int i = 0; i < 20; i++) { look(now_ += 8, 0); if (!up && !last[1]) up = now_; } rule(step > 2 || (up - off >= 80 && up - off < 112), "that long"); touched(2, now_, 0, 200, 270); look(now_, 0); now_ += 300;
+  }
+  /* slow, and without a stop: the iPhone gets that evenly, and not far behind */
+  for (int every = 1; every < 6; every++) {
+    int before = 0; places(180, 330, 220, 220); for (int i = 1; i < 20; i++) { now_ += LOOK; places(180 - 4 * i, 330, 220 + 4 * i, 220); } for (int i = 0; i < 9; i++) { now_ += LOOK; places(104, 330, 296, 220); }
+    for (int i = 0; i < 100; i++) {
+      int x = 104 - i / every / 2, was = number(last, 2); now_ += LOOK; places(x, 330, 296, 220); int d = number(last, 2) - 2 * (x - 10), s = was - number(last, 2);
+      rule(d >= 0 && d <= 8, "a slow move: not far behind"); rule(s >= 0 && s <= 6, "without a leap, and never back"); before = s;
+    }
+    (void)before; now_ += LOOK; touched(1, now_, 0, 200, 270); touched(2, now_, 0, 200, 270); for (int i = 0; i < 20; i++) look(now_ += 8, 0); rule(!last[1] && !last[7], "and up"); now_ += 300;
+  }
+  /* one goes, and the other goes on by itself: that is another touch, from where it is then */
+  places(140, 330, 250, 220); for (int i = 0; i < 12; i++) { now_ += LOOK; places(140, 330, 250, 220); } now_ += LOOK; touched(1, now_, 0, 200, 270); touched(2, now_, 1, 250, 220); look(now_, 0);
+  for (int i = 0; i < 9; i++) { now_ += LOOK; touched(2, now_, 1, 250 + i, 220); look(now_, 0); } rule(!last[1] && !last[7], "both are up");
+  for (int i = 0; i < 9; i++) { now_ += LOOK; touched(2, now_, 1, 258 + 4 * i, 220); look(now_, 0); } rule(last[1] && !last[7] && number(last, 2) == 2 * (290 - 10) && number(last, 4) == 328, "it goes on, as the only one");
+  touched(3, now_ += LOOK, 1, 150, 400); touched(2, now_, 1, 292, 220); look(now_, 0); rule(last[1] && last[7] && number(last, 8) == 280, "and with a third one it is two again");
+  touched(3, now_ += LOOK, 0, 200, 270); touched(2, now_, 0, 200, 270); for (int i = 0; i < 20; i++) look(now_ += 8, 0); rule(!last[1] && !last[7], "both are gone"); now_ += 300;
+  /* one goes, and with the page's word a second one that came in from outside: gone in the next look, the two go up at once */
+  touched(1, now_, 1, 140, 330); look(now_, 1); touched(2, now_ += LOOK, 0, 10, 56); look(now_, 0); touched(2, now_ += LOOK, 1, 250, 220); look(now_, 0); rule(last[1] && !last[7], "it may be the unit's own"); look(now_, 1); rule(last[1] && last[7], "it is not");
+  touched(1, now_ += LOOK, 0, 200, 270); for (int i = 0; i < 20; i++) look(now_ += 8, 0); rule(!last[1] && !last[7], "both are up"); touched(2, now_, 0, 200, 270); look(now_, 0); now_ += 300;
+  /* one finger: at rest, and off. It goes up where it was, and at once */
+  touched(1, now_, 1, 140, 220); look(now_, 1); for (int i = 0; i < 12; i++) { touched(1, now_ += LOOK, 1, 140 + 3 * i, 220); look(now_, 0); } for (int i = 0; i < 9; i++) { touched(1, now_ += LOOK, 1, 173, 220); look(now_, 0); }
+  rule(last[1] && number(last, 2) == 326, "where it is"); for (int i = 1; i < 4; i++) { touched(1, now_ += 7, 1, 173 + 3 * i, 220); look(now_, 0); } touched(1, now_ += 7, 0, 200, 270); look(now_, 0); rule(!last[1] && number(last, 2) <= 330, "one finger too"); now_ += 300;
+  /* what the log is told, and no more than there is room for; and how it ended */
+  hand.end.news = 0; hand.looks = 0; touched(1, now_, 1, 100, 200); look(now_, 0); touched(2, now_ += 40, 1, 300, 330); look(now_, 0); rule(hand.both && hand.alone == 40, "how long the first one was alone");
+  int looks = 0; for (int i = 0; i < 30; i++) { touched(1, now_ += 18, 1, 101 + i, 200); look(now_, 0); looks = hand.looks; } rule(looks == TWO_LOOKS && hand.look[1].x == 398 && hand.look[1].y == 260 && hand.look[1].ms == 18 && !hand.look[1].other, "what the log is told, and no more than there is room for");
+  touched(1, now_ += 18, 0, 200, 270); look(now_, 0); rule(hand.end.news == 1 && !hand.end.fast, "one went"); touched(2, now_ += 60, 0, 200, 270); look(now_, 0); rule(hand.end.news == 3 && hand.end.after == 60 && !hand.end.further, "and then the other");
 }
 
 int main(int argc, char **argv)
@@ -330,6 +391,7 @@ int main(int argc, char **argv)
   if (!strcmp(what, "small")) small();
   if (!strcmp(what, "fingers")) two();
   if (!strcmp(what, "turns")) turns();
+  if (!strcmp(what, "lifts")) lifts();
   if (!strcmp(what, "leak")) { char *volatile left = malloc(100); left = 0; (void)left; }
   if (!strcmp(what, "late")) { u8 *p = av_malloc(100); sum += p[101]; closed(what); }
   printf("%u pictures in the file; %ld decoded, %ld broken; %x\n", pictures, good, bad, sum);
