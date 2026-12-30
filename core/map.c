@@ -320,20 +320,21 @@ static int tell(u32 want)                              /* what the next iPhone i
 /* ---- two fingers ----
  * What is told and sent is in inside.c, which finger is where in two.c. Its code is in DiPO.exe only while the map is on, and it is told only with the large size, so to
  * an iPhone that this app will show: the car's own page sends for one finger, which does not fit the description that is told with TWO_INSTEAD. */
-volatile int two_state, two_way;
+volatile int two_state, two_mode;
 static volatile int two_is;                            /* how the iPhone that is connected was told, 0: not */
 static int two_said, two_can, two_both;                /* what the next one is told; the functions for it are there; both fingers have been down */
 static u32 two_in, two_trial;                          /* the memory that this is said of; since when a connection with it is tried */
-static struct { u32 told, tried, step, gets, devices, sends, send_errors, send_error, skipped; } two, two_was;
-typedef char two_check[__builtin_offsetof(inside, skipped) - __builtin_offsetof(inside, told_two) + 4 == sizeof two ? 1 : -1];
+static struct { u32 told, tried, step, gets, devices, sends, send_errors, send_error, skipped, why; } two, two_before;
+typedef char two_check[__builtin_offsetof(inside, why) - __builtin_offsetof(inside, told_two) + 4 == sizeof two ? 1 : -1];
 
-static int two_wants(void) { return on && (carplay_size == 1 || carplay_size == 2) ? two_way : 0; }
+static int two_wants(void) { return two_mode && on && (carplay_size == 1 || carplay_size == 2); }
 int two_told(void) { return two_is; }
-void two_was_on(int way) { two_way = way; }
-void carplay_two(int way)
+void two_was(int mode) { two_mode = mode; }
+void carplay_two(int mode)
 {
-  two_way = way < 0 || way > TWO_BESIDE ? 0 : way;
-  if (two_way) noted(L"two", (u32)two_way); else keep_mark(L"two", 0);
+  two_mode = mode < 0 || mode > 2 ? 0 : mode;
+  if (two_mode) noted(L"two", 1); else keep_mark(L"two", 0);      /* the test before this one kept 1 or 2 there, for the way */
+  keep_mark(L"two-plain", two_mode == 2);
   two_state = 0;
 }
 static void two_try(int yes) { two_trial = yes ? GetTickCount() | 1 : 0; keep_mark(L"two-try", yes); }      /* found at the next start: the unit went down with it */
@@ -351,11 +352,12 @@ void two_send(u8 (*r)[TWO_REPORT], int n)              /* on the fingers' thread
 static void two_says(void)                             /* all that is needed to see what was not as expected. A description says nothing of its owner */
 {
   static const char *const STEP[] = { "nothing", "the car names no list of devices", "no touch screen was found among them", "how references are counted was not found", "the new list could not be made", "it is told" };
+  static const char *const WHY[] = { "an iPhone on the cable", "it has not said what it is", "an adapter", "no iOS that takes two" };
   static two_seen s;
   static char t[600];
   u32 count[2] = { 0 };
   dipo_peek(AT(count_at), count, sizeof count);
-  LOG("[two] way %d, time %u: %s; %u devices, had by their %s; references at %d, by %x", two_said, two.tried, two.step <= TWO_DONE ? STEP[two.step] : "?", two.devices, two.gets ? "names" : "kind", (int)count[0] - TWO_FRONT, count[1]);
+  LOG("[two] way %d (%s), time %u: %s; %u devices, had by their %s; references at %d, by %x", two.why ? TWO_BESIDE : TWO_INSTEAD, two.why <= FOR_OLDER ? WHY[two.why] : "?", two.tried, two.step <= TWO_DONE ? STEP[two.step] : "?", two.devices, two.gets ? "names" : "kind", (int)count[0] - TWO_FRONT, count[1]);
   for (u32 i = 0; i < two.devices && i < TWO_DEVICES; i++) {
     if (!dipo_peek(AT(seen) + i * sizeof s, &s, sizeof s)) return;
     int n = 0;
@@ -375,25 +377,25 @@ static void two_beat(u32 now, int session)
   if (there) {
     u32 has[2] = { 0 };
     if (two_in != there) {
-      if (!dipo_peek(AT(does[DO_BAD]), has, sizeof has) || !dipo_peek(AT(told_two), &two_was, sizeof two_was)) return;
+      if (!dipo_peek(AT(does[DO_BAD]), has, sizeof has) || !dipo_peek(AT(told_two), &two_before, sizeof two_before)) return;
       two_in = there; two_can = has[0] && has[1]; two_said = -1;
     }
     int want = two_can ? two_wants() : 0;
-    if (want != two_said && dipo_poke(AT(two), &want, 4)) { two_said = want; LOG("[two] the next iPhone is told of %s", want == TWO_BESIDE ? "a second touch screen, for two fingers" : want ? "a touch screen for two fingers" : "the car's touch screen"); }
+    if (want != two_said && dipo_poke(AT(two), &want, 4)) { two_said = want; LOG("[two] the next iPhone is told of %s", want ? "a touch screen for two fingers" : "the car's touch screen"); }
     if (!dipo_peek(AT(told_two), &two, sizeof two)) return;
-    if (two.tried != two_was.tried) two_says();
-    if (now - said_at >= 5000 && (two.sends != two_was.sends || two.send_errors != two_was.send_errors)) {
+    if (two.tried != two_before.tried) two_says();
+    if (now - said_at >= 5000 && (two.sends != two_before.sends || two.send_errors != two_before.send_errors)) {
       said_at = now; LOG("[two] sent %u, left out %u; errors %u, the last one %x", two.sends, two.skipped, two.send_errors, two.send_error);
-      two_was = two;
+      two_before = two;
     }
-    two_was.tried = two.tried;
+    two_before.tried = two.tried;
   }
   two_is = there && phone && !unseen ? (int)two.told : 0;
   if (two_is && !is_was) { two_both = 0; two_try(1); LOG("[two] this one was told of two fingers"); }
   if (two_trial && (!two_is || (carplay_live == LIVE_YES && now - two_trial > 15000))) two_try(0);
   is_was = two_is;
-  if (!two_way) { if (two_state != TWO_GIVEN_UP) two_state = TWO_OFF; }
-  else two_state = !on ? TWO_NO_MAP : !there ? TWO_WAITS : !two_can || (phone && !two_is && two.tried && two.step != TWO_DONE) ? TWO_NOT : !phone ? TWO_WAITS : two_is != two_way ? TWO_REPLUG : two_both ? TWO_SENT : TWO_TOLD;
+  if (!two_mode) { if (two_state != TWO_GIVEN_UP) two_state = TWO_OFF; }
+  else two_state = !on ? TWO_NO_MAP : !there ? TWO_WAITS : !two_can || (phone && !two_is && two.tried && two.step != TWO_DONE) ? TWO_NOT : !phone ? TWO_WAITS : !two_is ? TWO_REPLUG : two_both ? TWO_SENT : TWO_TOLD;
 }
 static void two_gone(void)                             /* DiPO.exe has ended */
 {

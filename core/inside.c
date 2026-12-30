@@ -257,6 +257,14 @@ HERE static int offer_two(inside *p, u32 way, u32 answer, u32 devices, u32 n, u3
   drop(p, own); drop(p, d); drop(p, keep); drop(p, list);
   return ok;
 }
+/* In a car both ways did for an iPhone on the cable, the first one better, and an adapter in its place took only the second. So the first is only for one that has just said, in the SETUP before
+ * this /info, what no adapter says. The words' numbers are those of map.c: the second one is iOS's, which adapters leave out */
+HERE static u32 way_for(inside *p)
+{
+  int asked = p->decided && p->by == BY_SETUP && (int)(FN(u32 (*)(void), p->clock)() - p->decided) < SAME_MS;      /* (int): as in heard() */
+  p->why = !asked ? FOR_UNKNOWN : p->from_mac || p->left_out || !p->number[1] ? FOR_ADAPTER : p->number[1] < IOS_TWO ? FOR_OLDER : FOR_IPHONE;
+  return p->why == FOR_IPHONE ? TWO_INSTEAD : TWO_BESIDE;
+}
 HERE static u32 two_fingers(inside *p, u32 way, u32 answer)      /* gives how far it came */
 {
   u32 k[NAMES], step = AT_LIST, touch = TWO_DEVICES, n = 0, devices;
@@ -321,7 +329,7 @@ HERE u32 inside_on_info(inside *p, u32 *r)
 {
   u32 go_on = LIB(0x74540), *kept = r + 13 + 0x58 / 4;
   if (r[1] != LIB(K_VEHICLE) || kept[8] != LIB(0x7594)) return go_on;
-  u32 way = p->two && kept[1] && heard(p) ? p->two : 0;      /* only while the app is there, as with the map: nobody else sends for two */
+  u32 way = p->two && kept[1] && heard(p) ? way_for(p) : 0;      /* only while the app is there, as with the map: nobody else sends for two. Before offers(), which takes note of this /info */
   p->told_two = 0;
   if (way) { p->step = two_fingers(p, way, kept[1]); p->told_two = p->step == TWO_DONE ? way : 0; p->tried++; }
   if (!offers(p, 0, 0)) return go_on;

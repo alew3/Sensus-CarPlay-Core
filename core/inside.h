@@ -2,12 +2,14 @@
 #pragma once
 #include "two.h"
 
-enum { INSIDE_MAGIC = 0x50414D37, INSIDE_ROOM = 512 << 10, INSIDE_RING = 1 << 20, INSIDE_SETTINGS = 512 };      /* the magic is raised with every change of this file or of inside.c */
+enum { INSIDE_MAGIC = 0x50414D38, INSIDE_ROOM = 512 << 10, INSIDE_RING = 1 << 20, INSIDE_SETTINGS = 512 };      /* the magic is raised with every change of this file or of inside.c */
 enum { INSIDE_KNOWN = 4, INSIDE_WORDS = 24, INSIDE_NUMBERS = 3 };      /* adapters that are known; the words that who_is() looks for, the first few of them with their numbers */
 enum { HOOK_INFO, HOOK_SESSION, HOOK_SETUP, HOOKS };
 enum { DO_THREAD, DO_WAIT, DO_CLOSE, DO_BAD, DO_SLEEP, DO_ACCEPT, DO_RECV, DO_CLOSESOCKET, DO_IOCTL, DO_SELECT, DOES };
-/* two fingers, see two_fingers() in inside.c. How an iPhone is told: with the car's touch screen changed, or with one beside it */
+/* two fingers, see two_fingers() in inside.c. How the one that connects is told: with the car's touch screen changed, or with one beside it; and why so, see way_for() */
 enum { TWO_INSTEAD = 1, TWO_BESIDE };
+enum { FOR_IPHONE, FOR_UNKNOWN, FOR_ADAPTER, FOR_OLDER };
+enum { IOS_TWO = 26 };                                 /* an iPhone's maps take two fingers from this iOS on */
 enum { AT_START, AT_LIST, AT_SCREEN, AT_COUNT, AT_OFFER, TWO_DONE };      /* how far it came: the list of the car's devices, its touch screen, how references are counted, the new list */
 enum { N_DEVICES, N_DESCRIPTOR, N_NAME, N_DISPLAY, N_PRODUCT, N_VENDOR, N_COUNTRY, N_SEND, N_REPORT, N_OWN, NAMES };      /* N_NAME to N_COUNTRY: what a changed entry has from the car's */
 enum { TWO_DEVICES = 6, TWO_WORDS = 16, TWO_FRONT = 4, TWO_THINGS = 64 };
@@ -47,12 +49,12 @@ typedef struct {
   volatile u32 who, left_out, has, number[INSIDE_NUMBERS], from_mac;      /* of the one that connected last. left_out: it is one of those */
   volatile u32 mixed;                                  /* written by Lysview: `sessions` when it saw that this one mixes up the two screens */
   /* two fingers */
-  volatile u32 two;                                    /* written by the app at any time: how the next one is told, 0: not */
+  volatile u32 two;                                    /* written by the app at any time: 1: the next one is told */
   u32 state;                                           /* where DiPO.exe keeps how far the connection is; 4: it is there */
   u32 sender_at;                                       /* where inside_sender is */
   char names[NAMES][16];
   u32 desc_bytes; u8 desc[(TWO_DESC + 3) & ~3];
-  volatile u32 told_two, tried, step, gets, devices, sends, send_errors, send_error, skipped;      /* told_two: how the one that is connected was told; the rest is for the log */
+  volatile u32 told_two, tried, step, gets, devices, sends, send_errors, send_error, skipped, why;      /* told_two: how the one that is connected was told; the rest is for the log */
   two_seen seen[TWO_DEVICES];
   u32 count_at, count_by, bytes_in;                    /* which of an object's words counts its references, and in what steps; where in it the bytes are, 0: elsewhere */
   u32 newest, sender, name, hold[2], holds;            /* the session; the thread; the touch screen's uuid, which is in a list of ours so that it stays */

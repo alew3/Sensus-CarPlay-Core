@@ -807,10 +807,10 @@ void map_trying(int on) { if (on) leave_mark(L"map-try"); else { no_mark(L"map-t
 void map_asking(int on) { static int is; if (is != on) keep_mark(L"key-try", is = on); }
 static void map_remembered(void)
 {
-  int way = (int)noted(L"two", 0);
-  if (way && there(L"two-try")) { LOGE("[two] the unit went down right after an iPhone was told of two fingers: turned off"); no_mark(L"two"); way = 0; two_state = TWO_GIVEN_UP; }
+  int two = noted(L"two", 0) != 0;
+  if (two && there(L"two-try")) { LOGE("[two] the unit went down right after an iPhone was told of two fingers: turned off"); no_mark(L"two"); two = 0; two_state = TWO_GIVEN_UP; }
   no_mark(L"two-try");
-  two_was_on(way);
+  two_was(!two ? 0 : there(L"two-plain") ? 2 : 1);
   if (there(L"key-try")) { LOGE("[map] the last start ended while the iPhone was asked for a whole picture of the map: not asked any more"); no_mark(L"key-try"); leave_mark(L"key-bad"); }
   int rate = there(L"dim-60") ? 60 : there(L"dim-30") ? 30 : 0;
   dim_chip = there(L"map-chip");                       /* up to 0.3.0 the page had a choice, in dim-chip: not read any more */
@@ -1388,6 +1388,22 @@ static int (*finger_call(void))(BYTE, const u32 *, u32)
 static u32 whole(u32 time) { u32 now = GetTickCount() + 1000; return now - (u16)(now - time); }
 static int apart(u32 a, u32 b) { int d = (int)(a - b); return d < 0 ? -d : d; }
 
+/* For the log: from the first finger to the second along x and y as the screen says, how many ms after the look before, and which of them two.c turned round. That is all it
+ * needs to see whether the screen mixes them up. Where they are is not said, as other apps can read the log, and places on a keyboard are what was typed */
+static void turns(two_hand *s, int all)
+{
+  static int is;
+  char t[TWO_LOOKS * 20];
+  int n = 0;
+  if (s->both && !is) LOG("[two] both are down, the first one for %d ms before", s->alone);
+  if (s->looks >= 8 || (s->looks && (all || !s->both))) {
+    for (int i = 0; i < s->looks; i++) n += fmt(t + n, (int)sizeof t - n, " %d,%d+%d%s", s->look[i].x, s->look[i].y, s->look[i].ms, s->look[i].other == 3 ? "xy" : s->look[i].other == 2 ? "y" : s->look[i].other ? "x" : "");
+    LOGD("[two]%s", t);
+    s->looks = 0;
+  }
+  if (is && !s->both) LOG("[two] not both any more; so far they went through the same height %d times, and %d times that the screen took for turning back", s->keep.through, s->keep.back);
+  is = s->both;
+}
 /* The iPhone that is connected was told of a touch screen for two fingers: it gets its touches from us, and no finger is named to DiPO.exe, which would send for one.
  * 1: that was all for this time */
 static int two_round(u32 now, int pressed)
@@ -1400,13 +1416,15 @@ static int two_round(u32 now, int pressed)
   int area[4] = { carplay_x, carplay_y, carplay_w, carplay_h }, two = two_told(), n;
   if (two != were) { were = two; two_begin(&hand); if (two) log_sync(); }
   if (!two) return 0;
-  if (carplay_live != LIVE_YES || full != PLACE_FULL || ending || !area[2] || !area[3]) { if (two_lift(&hand, out[0])) two_send(out, 1); return 1; }
+  hand.keep.plain = two_mode == 2;
+  if (carplay_live != LIVE_YES || full != PLACE_FULL || ending || !area[2] || !area[3]) { turns(&hand, 1); if (two_lift(&hand, out[0])) two_send(out, 1); turns(&hand, 1); return 1; }
   thread = word(is.input + 8);
   if (!thread || !peek(thread + 0x100, k, 16) || k[0]) return 1;
   n = (int)(k[3] - k[2]) / (int)sizeof *t;
   if (n < 0 || n > TWO_LIST || (n && !peek(k[2], t, (u32)n * sizeof *t))) return 1;
   n = two_take(&hand, t, n, now, pressed, area, FULL_W, FULL_H, out);
   if (n) two_send(out, n);
+  turns(&hand, 0);
   return 1;
 }
 

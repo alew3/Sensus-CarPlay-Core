@@ -18,7 +18,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "build", "memory")
 MOST_SECONDS = 900
 IMAGE, MADE_BY = "carplay-core-valgrind", "FROM docker.io/library/debian:trixie-slim\nRUN apt-get update && apt-get install -y --no-install-recommends valgrind libc6-dbg && rm -rf /var/lib/apt/lists/*\n"
-JOBS = {"play": "play map.h264", "small": "small map.h264", "fingers": "fingers map.h264"}
+JOBS = {"play": "play map.h264", "small": "small map.h264", "fingers": "fingers map.h264", "turns": "turns map.h264"}
 JOBS.update({"broken%d" % i: "broken map.h264 %d 25" % (i * 25) for i in range(4)})
 JOBS.update({"nomem%d" % i: "nomem map.h264 %d 30" % (i * 30 + 1) for i in range(4)})
 FOUND = {"leak": "definitely lost", "late": "Invalid read"}                    # Valgrind has to complain here

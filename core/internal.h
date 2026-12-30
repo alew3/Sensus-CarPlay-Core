@@ -80,12 +80,10 @@ void map_middle(int w, int h);                         /* the size of the middle
 void map_was_on(int rate);
 int two_told(void);                                    /* the iPhone that is connected was told of two fingers: DiPO.exe is not to send for one */
 void two_send(u8 (*r)[12], int n);                     /* what two_take() of two.c has given */
-void two_was_on(int way);
+void two_was(int mode);
 int map_gap(void);                                     /* ms from one picture on the driver display to the next, at least */
 void dim_watch(u32 came, u32 decoded, u32 drawn);      /* how the middle screen does, each a second */
 
-/* ---- carfiles.c ---- */
-void car_files(const wchar_t *folder);                 /* the unit's own programs for CarPlay, to a stick that takes the logs */
 
 /* ---- map_video.c: as video.c below ---- */
 extern volatile int map_failed, map_lost;              /* map_lost: a whole picture is needed */

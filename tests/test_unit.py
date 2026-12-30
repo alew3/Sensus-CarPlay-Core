@@ -9,6 +9,7 @@ its player and the iPhone are stand-ins too, made after what the programs of an 
 takes the place of core/graph30.c as well (test_graph30.py is for that). So this shows that the program does what it
 should with them, not that the unit behaves like them. Time is made up."""
 import json
+import math
 import os
 import re
 import shutil
@@ -17,7 +18,7 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-STORIES = ["carfiles", "carfiles2", "pinch", "pinchends", "pinchbeside", "pinchlooks", "pinchdown", "pinchnext", "pinchkept", "show", "small", "menu", "jam", "burst", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "newchance", "back", "busy", "leave", "endbusy", "crash", "own", "ownback", "ownrace", "ownend", "ownpage", "ownaway", "ownaside", "owntile", "ownopen", "ownstale", "ownlast", "ownturn", "ownkept", "ringlater", "faster", "clock", "swipes", "broken", "early", "again", "logs", "longlogs", "stickslow", "stickpulled", "stickfails", "stickfull", "longline", "gonelate", "leftalone", "healed", "tile", "smalltile", "rival", "connecting", "eager", "eagerlate", "eagerbusy", "eagerleft", "eagerown", "eagerfirst", "eageragain", "eagerthere", "eageraway", "secondword", "iphoneleaves", "popup", "eagertile", "eageropen", "keeps", "keepsold", "keepsnew", "keepsown", "keepsloan", "keepsloans", "keepsaway", "keepsmore", "keepsend", "keepsphone", "comesback", "wrongplaces", "show_new", "menu_new", "leave_new", "tile_new", "other_new", "connecting_new", "wrongplaces_new",
+STORIES = ["pinchway", "pinchturn", "pinchplain", "pinch", "pinchends", "pinchbeside", "pinchlooks", "pinchdown", "pinchnext", "pinchkept", "show", "small", "menu", "jam", "burst", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "newchance", "back", "busy", "leave", "endbusy", "crash", "own", "ownback", "ownrace", "ownend", "ownpage", "ownaway", "ownaside", "owntile", "ownopen", "ownstale", "ownlast", "ownturn", "ownkept", "ringlater", "faster", "clock", "swipes", "broken", "early", "again", "logs", "longlogs", "stickslow", "stickpulled", "stickfails", "stickfull", "longline", "gonelate", "leftalone", "healed", "tile", "smalltile", "rival", "connecting", "eager", "eagerlate", "eagerbusy", "eagerleft", "eagerown", "eagerfirst", "eageragain", "eagerthere", "eageraway", "secondword", "iphoneleaves", "popup", "eagertile", "eageropen", "keeps", "keepsold", "keepsnew", "keepsown", "keepsloan", "keepsloans", "keepsaway", "keepsmore", "keepsend", "keepsphone", "comesback", "wrongplaces", "show_new", "menu_new", "leave_new", "tile_new", "other_new", "connecting_new", "wrongplaces_new",
            "map", "mapchip", "maphandles", "mapkeys", "mapslow", "mapother", "map_new", "mapagain", "mapdown", "mapmixed", "mapbehind", "mapaside", "mapforgets", "mapasks", "mapsame", "mapvaries", "mapkill", "mapleft", "maptries", "mapback", "mapwrong", "mapdeaf", "maptaken", "mapstale", "maporder", "mapleaves", "mapcut", "mapcomes", "mapolder", "mapend", "share", "shareknown", "shareother", "sharedown", "sharetwice", "early4", "direct", "directother", "directfew", "directstart", "sorting", "copying", "copydirect", "reverse", "reverse_call", "reverse_dark", "reverse_short", "reverse_end", "reverse_none", "reverse_new", "lateword", "replug", "nextphone", "sametime", "lateend", "twice", "twice_word", "queuelock"]
 STORIES += [s + "_30" for s in ("plane", "small", "menu", "jam", "playerless", "lateend", "silent", "nothing", "gone", "stale", "other", "wrongplaces", "closed", "refused", "newchance", "back", "busy", "leave", "crash", "endbusy", "own", "ownpage", "ownaway", "ownaside", "owntile", "ownopen", "ownstale", "ownlast", "ownturn", "ownkept", "ringlater", "faster", "clock", "swipes", "broken", "early", "again", "logs", "longlogs", "stickslow", "stickpulled", "stickfails", "stickfull", "longline", "gonelate", "leftalone", "healed",
                                 "rival", "connecting", "comesback", "nextphone", "away", "strange", "handed", "nolist", "toolate", "slow", "race", "race2", "covered", "coveredlong", "camerastream", "camerarace", "cameratwice", "camerafirst", "reverse", "reverse_call", "reverse_short", "reverse_end", "reverse_late", "reverse_twice", "reverse_left", "reverse_cross", "reverse_pending", "owner2", "reverse_gap", "reverse_jam", "reverse_popup", "camerahomesees", "camerahome", "camerahomeback", "camerahomecall", "camerahomeend", "camerahomeother", "camerahomeunplug", "saysno", "notjoined", "nokey", "opening", "twice", "notmade", "queuelock",
@@ -3534,10 +3535,10 @@ def both(x=300, y=400, told=True):
     return [(a, b[:2]) for a, b in sent(n)] == [((0, 1, x, y), (1, 0)), ((0, 0, x, y), (1, 0))] and not Car.touches and not Car.fingers      # the other one is up, wherever it was last
 
 
-def two_on(way, **more):
+def two_on(mode=1, **more):
     """two fingers are asked for, the map is on, and an iPhone connects"""
     Dim.begin(); start(); place(4); advance(300); Dim.server(); advance(500); Dim.more = the_cars
-    press(6, way); advance(300); check("two fingers need the map on the driver display, and that is said", now_is("two", "twoWay") == (-3, way), props)
+    press(6, mode); advance(300); check("two fingers need the map on the driver display, and that is said", now_is("two", "twoMode") == (-3, mode), props)
     press(4, 60); advance(600); check("they wait for the iPhone", now_is("two") == (1,), props)
     Dim.connect(pictures=20, **more); Car.connect(); again_on.since = now; advance(1200); live(); check("the iPhone was told of them, and the map is there too", now_is("two") == (3,) and until(lambda: props["dim"] == 5, 3000), (props, the_log()[-1500:]))
     check("the code that was put there never left its own memory and the library's", not Dim.strayed, Dim.strayed[:5]); advance(250)      # until then nobody has looked at the touches, as with one finger
@@ -3552,7 +3553,7 @@ def as_ever(): return Dim.told["hidDevices"] == the_cars()["hidDevices"] and tap
 
 def pinch():
     """a map is zoomed with two fingers. Each report has the place of both"""
-    two_on(1); cars, said = the_cars()["hidDevices"], Dim.told["hidDevices"]
+    two_on(); cars, said = the_cars()["hidDevices"], Dim.told["hidDevices"]
     check("the list of the car's devices is as it was, but for what its touch screen sends", [{k: v for k, v in x.items() if x is not said[1] or k != "hidDescriptor"} for x in said] == [cars[0], {k: v for k, v in cars[1].items() if k != "hidDescriptor"}], said)
     bits, fields = hid(said[1]["hidDescriptor"])
     check("that is now two fingers, each with its number, whether it touches, and where", bits == 96 and [(f, u, hi) for f, u, _, _, _, hi in fields] == [(f, u, hi) for f in (0, 1) for u, hi in ((0xD0038, 1), (0xD0033, 1), (0x10030, 748), (0x10031, 856))], fields)
@@ -3570,7 +3571,7 @@ def pinch():
 
 def pinchends():
     """whatever ends it, no finger stays down on the iPhone, and nothing is sent to one that is gone"""
-    two_on(1); far = [(200 + 8 * i, 300) for i in range(60)], [(500, 800 - 6 * i) for i in range(60)]
+    two_on(); far = [(200 + 8 * i, 300) for i in range(60)], [(500, 800 - 6 * i) for i in range(60)]
     def begin(): n = len(Dim.reports); Car.touch(1, *far[0]); Car.touch(2, *far[1]); advance(300); r = sent(n); check("both are down", r and r[-1][0][1] and r[-1][1][1], r[-2:]); return len(Dim.reports)
     n = begin(); place(3); advance(400); r = sent(n); check("the home screen comes: both go up, once", [(a[1], b[1]) for a, b in r][-1] == (0, 0) and [(a[1], b[1]) for a, b in r].count((0, 0)) == 1, r[-3:])
     n = len(Dim.reports); advance(2500); check("and in the tile nothing is sent", len(Dim.reports) == n)
@@ -3578,7 +3579,7 @@ def pinchends():
     begin(); Dim.alive = False; Car.unplug(); n = len(Dim.reports); advance(3000); check("unplugged with both down: nothing more is sent", len(Dim.reports) == n)      # one that is sent then ends the story
     again_on(); check("the next one knows of two too, and a tap arrives, with nothing of before", now_is("two") == (3,) and both(), (props, sent(n)))
     Dim.refuses = 7; begin(); advance(5500); check("an iPhone that takes none: that is in the log", re.search(r"\[two\] sent \d+, left out \d+; errors \d+, the last one 7", the_log()), the_log()[-600:]); Dim.refuses = 0
-    press(6, 0); advance(300); check("turned off: this iPhone still knows of two, and is served", now_is("two", "twoWay") == (0, 0) and both(), props)
+    press(6, 0); advance(300); check("turned off: this iPhone still knows of two, and is served", now_is("two", "twoMode") == (0, 0) and both(), props)
     as_ever.n = len(Dim.reports); again_on(); check("from the next connection on it is as ever: DiPO.exe sends for one finger", as_ever(), (Dim.told, Car.touches))
     press(6, 1); advance(300); check("turned on again: it has to be connected again", now_is("two") == (2,) and tap(), (props, Car.touches))
     again_on(); check("and then has two", now_is("two") == (3,) and both(), props)
@@ -3586,8 +3587,8 @@ def pinchends():
 
 
 def pinchbeside():
-    """the other way: a touch screen for two fingers beside the car's own"""
-    two_on(2); cars, said = the_cars()["hidDevices"], Dim.told["hidDevices"]
+    """an adapter in the iPhone's place: a touch screen for two fingers beside the car's own. In a car one did nothing with the car's own as one for two"""
+    two_on(says=Dim.ADAPTER); cars, said = the_cars()["hidDevices"], Dim.told["hidDevices"]
     check("the car's own are named as they are, and one more", [x for x in said if x["uuid"] != "5056b900"] == cars and [x["uuid"] for x in said] == ["the keys", "5056b900", "the touch screen"], said)
     new = said[1]; check("it says the same as the car's, but for two fingers", {k: v for k, v in new.items() if k not in ("uuid", "hidDescriptor")} == {k: v for k, v in cars[1].items() if k not in ("uuid", "hidDescriptor")} and hid(new["hidDescriptor"])[0] == 96, new)
     check("a tap arrives", both(), sent()); Car.touch(1, *[(350 - 6 * i, 500) for i in range(40)]); Car.touch(2, *[(400 + 6 * i, 600) for i in range(40)]); advance(1000); r = sent(2)
@@ -3597,7 +3598,7 @@ def pinchbeside():
 
 def pinchlooks():
     """how the library keeps such a description is not known: whatever is not as expected, the iPhone is told what the car says, and one finger works as before"""
-    two_on(1); check("as expected", both(), sent())
+    two_on(); check("as expected", both(), sent())
     for look, says_only, ok, words in (("packed", False, 1, "it is told"), ("in front", False, 1, "it is told"), ("in itself", False, 1, "it is told"), ("plain", True, 1, "it is told"), ("no way", False, 0, "no touch screen was found"), ("no count", False, 0, "how references are counted was not found")):
         Data.look, Dim.says_only = look, says_only; as_ever.n = len(Dim.reports); again_on(); check("%s%s: %s" % (look, ", only whether there is one" * says_only, "two fingers" if ok else "as ever"), both() and now_is("two") == (3,) if ok else as_ever() and now_is("two") == (-1,), (props, sent(as_ever.n), Car.touches, the_log()[-900:]))
         check("and that is in the log", words in the_log().split("[two] way")[-1], the_log().split("[two] way")[-1][:300])
@@ -3605,44 +3606,71 @@ def pinchlooks():
     Dim.more = lambda: {"hidDevices": the_cars()["hidDevices"][:1] * 9}; again_on(); check("nor one with many, and none that is a touch screen", now_is("two") == (-1,) and tap(), props)
 
 
-def carfiles():
-    """the car's own programs go to a stick with the folder for logs, once, and only while two fingers are tried"""
-    to = lambda name="": real("\\UH1\\CarPlay-logs\\car" + (name and "\\" + name)); has = lambda: sorted(os.listdir(to())) if os.path.isdir(to()) else None
-    own = {"DipoClient.dll": os.urandom(700001), "DiPO.exe": os.urandom(16384 * 3), "IPILib.dll": os.urandom(5)}; os.makedirs(real("\\SD2\\APL"), exist_ok=True)
-    for name, b in own.items(): put("\\SD2\\APL\\" + name, b)
-    start(); place(4); os.makedirs(real("\\UH1\\CarPlay-logs")); advance(21000); check("not unless two fingers are asked for", has() is None and now_is("files") == (0,), has())
-    os.rename(real("\\UH1\\CarPlay-logs"), real("\\UH1\\else")); press(6, 1); advance(21000); check("nor to a stick without the folder", not os.path.exists(to()) and now_is("files") == (0,))
-    os.rename(real("\\UH1\\else"), real("\\UH1\\CarPlay-logs")); Stick.dead = True; advance(21000); check("one that takes nothing, as with an iPhone beside it: said on the page, and nothing half is left", now_is("files") == (0,) and not has(), has())
-    Stick.dead = False; Stick.takes = 5; advance(21000); check("then it does: all three are there, whole", now_is("files") == (1,) and has() == sorted(own) and all(open(to(n), "rb").read() == b for n, b in own.items()), has())
-    n = the_log().count("[files]"); Stick.wrote.clear(); advance(21000); check("once", the_log().count("[files]") == n and not [x for x in Stick.wrote if x[:4] != "view"], Stick.wrote)
-    put("\\UH1\\CarPlay-logs\\car\\DiPO.exe", b"half"); advance(21000); check("one that is not whole is made anew", open(to("DiPO.exe"), "rb").read() == own["DiPO.exe"])
-
-
-def carfiles2():
-    """if they cannot be read, what is loaded of them is taken; and they are looked for in another part of the unit's memory too"""
-    Dim.begin(); start(); place(4); Dim.server(); os.makedirs(real("\\UH1\\CarPlay-logs")); press(6, 1); advance(21000); d = real("\\UH1\\CarPlay-logs\\car")
-    check("what is loaded", sorted(os.listdir(d)) == ["DiPO.exe.mem", "DipoClient.dll.mem"] and now_is("files") == (1,), os.listdir(d))
-    got = open(os.path.join(d, "DipoClient.dll.mem"), "rb").read(); check("the library's whole code", len(got) == 0xC0000 and got[0x74540:0x74E30] == bytes(uc.mem_read(Dim.LIB + 0x74540, 0x74E30 - 0x74540)) != bytes(0x8F0))
-    got = open(os.path.join(d, "DiPO.exe.mem"), "rb").read(); check("and DiPO.exe's", len(got) == 0xD0000 and got[0x28000 - 4:0x28000] == bytes(Car.mem[0x38000 - 4:0x38000]) != bytes(4))
-    os.makedirs(real("\\HDD5\\APL")); put("\\HDD5\\APL\\DipoClient.dll", b"D" * 40000); advance(21000); check("the file itself, once it is found", os.path.getsize(os.path.join(d, "DipoClient.dll")) == 40000, os.listdir(d))
-
-
 def pinchdown():
     """DiPO.exe goes down with it: it is turned off by itself, and the unit is as before"""
-    two_on(1); check("that it is tried is noted", os.path.exists(real(HOME + "data\\two-try")) and os.path.exists(real(HOME + "data\\two")))
+    two_on(); check("that it is tried is noted", os.path.exists(real(HOME + "data\\two-try")) and os.path.exists(real(HOME + "data\\two")))
     Car.lives = False; running.remove("DiPO.exe"); Dim.alive = False; Car.stop(); advance(4000)
-    check("turned off, said, and forgotten", now_is("two", "twoWay") == (-2, 0) and not [f for f in os.listdir(real(HOME + "data")) if f.startswith("two")], (props, os.listdir(real(HOME + "data"))))
+    check("turned off, said, and forgotten", now_is("two", "twoMode") == (-2, 0) and not [f for f in os.listdir(real(HOME + "data")) if f.startswith("two")], (props, os.listdir(real(HOME + "data"))))
 
 
 def pinchnext():
     """the whole unit went down with it: found at the next start. An orderly end, or a picture for some seconds, leaves nothing"""
     put(HOME + "data\\two", b"\1\0\0\0"); put(HOME + "data\\two-try"); start(); place(4); advance(1000)
-    check("it is off, and why is said", now_is("two", "twoWay") == (-2, 0) and not [f for f in os.listdir(real(HOME + "data")) if f.startswith("two")], props)
+    check("it is off, and why is said", now_is("two", "twoMode") == (-2, 0) and not [f for f in os.listdir(real(HOME + "data")) if f.startswith("two")], props)
+
+
+def pinchway():
+    """how it is told is chosen for whoever connects, and nobody has to turn a switch between an iPhone on the cable and an adapter"""
+    two_on(); way = lambda: ("beside" if "5056b900" in [x["uuid"] for x in Dim.told["hidDevices"]] else "instead", the_log().split("[two] way")[-1].split("(")[1].split(")")[0])
+    check("an iPhone on the cable: the car's own is for two", way() == ("instead", "an iPhone on the cable") and both(), (way(), sent()))
+    for what, how, want in (("an adapter: one beside it", dict(says=Dim.ADAPTER), ("beside", "an adapter")), ("the iPhone again", {}, ("instead", "an iPhone on the cable")),
+                            ("one that asks before it says what it is: the one that both take", dict(first="info"), ("beside", "it has not said what it is")), ("an iPhone again", {}, ("instead", "an iPhone on the cable")),
+                            ("one with an iOS whose maps take one finger", dict(says=dict(Dim.IPHONE, osVersion="18.5")), ("beside", "no iOS that takes two"))):
+        again_on(**how); check(what, way() == want and now_is("two") == (3,) and both(), (way(), props, sent()[-3:]))
+    uc.mem_write(Dim.SESSION + 0x94 + 8, bytes.fromhex("FE80000000000000 021122FFFE334455")); again_on(); check("one that says all that an iPhone does, from an address as Linux makes it", way() == ("beside", "an adapter") and both(), (way(), the_log()[-900:]))
+
+
+MERGED = 14                                            # rows, or columns, closer than this are one for the screen
+def turning(angles, says=lambda x, y: (x, y), r=140):
+    """two fingers of a hand, seen from the first to the second at these angles, in whole turns, one every 10 ms; says: where the car's screen has the second one. Gives what the iPhone gets, and what it would get of a screen that is right"""
+    way = [(r * math.cos(2 * math.pi * a), r * math.sin(2 * math.pi * a)) for a in angles]; ends = lambda x, y: ((round(380 - x / 2), round(420 - y / 2)), (round(380 + x / 2), round(420 + y / 2)))
+    for finger in (0, 1): Car.touch(finger + 1, *[ends(*says(x, y))[finger] for x, y in way])
+    n = len(Dim.reports); advance(10 * len(way) + 300); return [(b[2] - a[2], b[3] - a[3]) for a, b in sent(n) if a[1] and b[1]], [(q[0] - p[0], q[1] - p[1]) for p, q in (ends(x, y) for x, y in way[:-1])]      # at the last one both go up
+def steady(turns, n=70): return [.06 + turns * i / n for i in range(n)]
+def turned(seen):
+    """how far that was, in whole turns, added up from one report to the next"""
+    a = [math.atan2(y, x) for x, y in seen]; return sum((v - u + math.pi) % (2 * math.pi) - math.pi for u, v in zip(a, a[1:])) / (2 * math.pi)
+def as_the_hand(way): got, hand = way; return abs(turned(got) - turned(hand)) < .03 and all(math.dist(a, b) < 40 for a, b in zip(got, got[1:]))
+def bounces(x, y): return abs(x) if abs(x) > MERGED else 0, abs(y) if abs(y) > MERGED else 0      # it never sees them go past each other: of two at the same height it says that they turned back
+
+
+def pinchturn():
+    """a map is turned with two fingers. The car's screen may take two that go past each other, at the same height or in the same column, for two that turn back"""
+    two_on(); way = turning(steady(1)); check("a screen that is right: once around, each look as it is", way[0] == [a for a, b in zip(way[1], [0] + way[1]) if a != b], way)
+    way = turning(steady(1), bounces); check("one that never sees them go past each other: once around too", as_the_hand(way), (turned(way[0]), way[0]))
+    way = turning(steady(-.8), bounces); check("and the other way round", as_the_hand(way), (turned(way[0]), way[0]))
+    for what, angles in (("before they are at the same height", [.09 + .05 * math.cos(2 * math.pi * i / 80) for i in range(80)]), ("just there", [.05 + .05 * math.cos(2 * math.pi * i / 80) for i in range(80)]), ("beyond it", [.02 + .06 * math.cos(2 * math.pi * i / 120) for i in range(120)])):
+        way = turning(angles); check("a hand that turns back, %s: so does the map" % what, as_the_hand(way) and abs(turned(way[0])) < .02, (turned(way[0]), way[0]))
+    check("after each both are up", sent()[-1][0][1] == sent()[-1][1][1] == 0, sent()[-2:]); advance(300); text = the_log()
+    lines = [l for l in text.splitlines() if re.search(r"\[two\] +-?\d+,", l)]; n = sum(len(re.findall(r"-?\d+,-?\d+\+\d+[xy]*", l)) for l in lines)
+    check("the log has how the two were to each other at each look, and what was turned round, but not where they were", n == 3 * 69 + 2 * 79 + 119 and any(re.search(r"\+10y", l) for l in lines) and any(re.search(r"\+10x", l) for l in lines) and not re.search(r"380|420|370|364", " ".join(l.split("]", 1)[1] for l in lines)), (n, lines[:3]))
+    check("and how often the screen was not right", re.search(r"went through the same height \d+ times, and 7 times that the screen took for turning back", text), [l for l in text.splitlines() if "not both any more" in l])
+    press(6, 2); advance(100); way = turning(steady(1), bounces); check("chosen on the page, at once: as the screen says, so the map turns back", abs(turned(way[0])) < .3 and now_is("two", "twoMode") == (4, 2), (turned(way[0]), props))
+    press(6, 1); advance(100); way = turning(steady(1), bounces); check("and the other again", as_the_hand(way) and now_is("twoMode") == (1,), (turned(way[0]), props))
+
+
+def pinchplain():
+    """that the turning is not to be corrected is kept for the next start too"""
+    put(HOME + "data\\two", b"\1\0\0\0"); put(HOME + "data\\two-plain"); put(HOME + "data\\dim-60"); Dim.begin(); Dim.more = the_cars; start(); place(4); Dim.server(); advance(1500)
+    check("kept", now_is("two", "twoMode") == (1, 2), props); Dim.connect(pictures=20); Car.connect(); again_on.since = now; advance(1200); live(); advance(250); way = turning(steady(1), bounces); check("and used", now_is("two") == (4,) and abs(turned(way[0])) < .3, (turned(way[0]), props))
+    press(6, 1); advance(100); check("the other is kept in its place", not os.path.exists(real(HOME + "data\\two-plain")) and os.path.exists(real(HOME + "data\\two")), os.listdir(real(HOME + "data")))
+    press(6, 0); advance(100); check("off: nothing is", not [f for f in os.listdir(real(HOME + "data")) if f in ("two", "two-plain")], os.listdir(real(HOME + "data")))
 
 
 def pinchkept():
+    """the choice of the test before this one, which had two ways to choose from, is On"""
     put(HOME + "data\\two", b"\2\0\0\0"); put(HOME + "data\\dim-60"); Dim.begin(); Dim.more = the_cars; start(); place(4); Dim.server(); advance(1500)
-    check("what was chosen is kept for the next start", now_is("two", "twoWay") == (1, 2), props); Dim.connect(pictures=20); Car.connect(); again_on.since = now; advance(1200); live(); check("and used", now_is("two") == (3,) and os.path.exists(real(HOME + "data\\two-try")), props)
+    check("what was chosen is kept for the next start", now_is("two", "twoMode") == (1, 1), props); Dim.connect(pictures=20); Car.connect(); again_on.since = now; advance(1200); live(); check("and used", now_is("two") == (3,) and os.path.exists(real(HOME + "data\\two-try")), props)
     advance(15500); check("fifteen seconds with a picture: that it is tried is not noted any more", not os.path.exists(real(HOME + "data\\two-try"))); again_on(); check("tried once more", os.path.exists(real(HOME + "data\\two-try")))
     end_it(); check("an orderly end leaves nothing either, but the choice", [f for f in os.listdir(real(HOME + "data")) if f.startswith("two")] == ["two"], os.listdir(real(HOME + "data")))
 

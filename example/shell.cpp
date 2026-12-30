@@ -260,7 +260,7 @@ private:
     if (carplay_link == LINK_OTHER) set("sum", (int)carplay_sum);
     set("car", carplay_link); set("size", carplay_size); set("live", carplay_live);
     set("dim", dim_state); set("dimRate", dim_rate); set("dimChip", dim_chip); set("route", carplay_route); set("lent", carplay_lent);
-    set("two", two_state); set("twoWay", two_way); set("files", carplay_files);
+    set("two", two_state); set("twoMode", two_mode);
   }
 
   void watch()

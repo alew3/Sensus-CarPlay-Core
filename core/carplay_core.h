@@ -109,9 +109,8 @@ enum {
   TWO_REPLUG,                                          /* the iPhone was connected before: unplug it and connect it again */
   TWO_TOLD, TWO_SENT                                   /* the iPhone knows of two fingers; and both have been sent to it at once */
 };
-extern volatile int two_state, two_way;
-void carplay_two(int way);                             /* 0: off; 1: the car's touch screen is told as one for two fingers; 2: one for two is told beside it. Remembered; from the next connection on */
-extern volatile int carplay_files;                     /* 1: a stick has got the unit's own programs for CarPlay, see carfiles.c */
+extern volatile int two_state, two_mode;
+void carplay_two(int mode);                            /* 0: off; 1: on, from the next connection on; 2: the same, but where each finger is only as the car's screen says, which may mix up two that turn. Remembered */
 
 /* ---- touches ---- */
 void carplay_press(void);                              /* a finger has come down on the picture in full view; where, the core finds out itself */
