@@ -27,7 +27,7 @@ extern "C" {
 /* ---- start ---- */
 typedef struct {
   const wchar_t *data;                                 /* a folder that your app may write to, with a \ at its end. It has to be there already */
-  const wchar_t *stick_logs;                           /* the logs are copied to a USB stick that has a folder of this name, the older ones of shared_logs too; 0: never */
+  const wchar_t *stick_logs;                           /* the logs are copied to a USB stick that has a folder of this name, the older ones of shared_logs too, while no iPhone or adapter is plugged in; 0: never */
   const wchar_t *shared_logs;                          /* the log also goes to \HDD3\homebrew\logs\<this name>\view.log, which other apps can read. Letters and digits; 0: never */
 } core_app;
 void core_start(const core_app *app);                  /* app has to stay where it is */

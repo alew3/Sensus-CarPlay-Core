@@ -94,14 +94,15 @@ static DWORD log_thread(void *unused)
 }
 
 /* The logs, also to a USB stick on which somebody has made the folder that the app names: nothing goes to any other stick. A thread of its own, less urgent
- * than all that the middle screen needs, and without any lock, as a stick may be slow. It may also be full, or be pulled out at any moment. */
+ * than all that the middle screen needs, and without any lock, as a stick may be slow. It may also be full, or be pulled out at any moment.
+ * It is not touched at all while an iPhone or an adapter is plugged in: a stick beside one was found damaged after a drive, and nothing explains that yet. */
 static u32 poured;                                     /* bytes */
 static HANDLE log_open(const wchar_t *path) { return CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0); }
 
 static int full;                                       /* the last one that did not take everything had no room for it */
 enum { DISK_FULL = 112 };                              /* what GetLastError() says then */
 /* What the stick does not have yet of a log is added to its file there; nothing is written again. A file that begins otherwise is from another unit, and is
- * replaced. Closes `from`. 0: the stick is full, or gone; 1: it has all of it now; 2: the same, and it had the file before */
+ * replaced. Closes `from`. 0: the stick is full, or gone, or something was plugged in; 1: it has all of it now; 2: the same, and it had the file before */
 static int to_stick(HANDLE from, const wchar_t *path, int old)
 {
   static BYTE piece[16384];
@@ -109,6 +110,7 @@ static int to_stick(HANDLE from, const wchar_t *path, int old)
   DWORD n = 0, m = 0, put;
   int had = 0, all = 0, ok = 1;
   if (from == INVALID_HANDLE_VALUE) return 1;          /* there are not that many older ones */
+  if (phone_plugged()) { CloseHandle(from); return full = 0; }
   HANDLE to = log_open(path);
   if (to != INVALID_HANDLE_VALUE) {
     had = ReadFile(from, is, sizeof is, &n, 0) && ReadFile(to, was, sizeof was, &m, 0) && m <= n && !memcmp(is, was, m);
@@ -121,13 +123,14 @@ static int to_stick(HANDLE from, const wchar_t *path, int old)
     if (ok) {
       SetFilePointer(from, (LONG)SetFilePointer(to, 0, 0, 2), 0, 0);
       while (ok && ReadFile(from, piece, sizeof piece, &n, 0) && n) {
+        if (phone_plugged()) { ok = full = 0; break; }
         ok = WriteFile(to, piece, n, &put, 0);
         full = ok ? put < n : GetLastError() == DISK_FULL;
         ok = ok && !full; poured += n;
       }
       FlushFileBuffers(to);
       CloseHandle(to);
-      if (!ok && old && !had) DeleteFileW(path);       /* half of an older one: its room is for this run's */
+      if (!ok && old && !had && !phone_plugged()) DeleteFileW(path);      /* half of an older one: its room is for this run's */
     }
   }
   CloseHandle(from);
@@ -158,7 +161,7 @@ static HANDLE shared_open(int back, wchar_t *path, const wchar_t *folder)
 
 static void logs_to_stick(const wchar_t *stick)
 {
-  static int again;                                    /* it does not have all of the older ones: it was pulled out, or did not take them, as while an iPhone or an adapter is plugged in beside it */
+  static int again;                                    /* it does not have all of the older ones: it was pulled out, or something was plugged in meanwhile */
   wchar_t folder[340], mine[340], path[340];
   wsprintfW(folder, L"\\%s\\%s", stick, core->stick_logs);
   if (GetFileAttributesW(folder) == 0xFFFFFFFFu) return;
@@ -178,7 +181,7 @@ static void logs_to_stick(const wchar_t *stick)
     to_stick(log_open(file), mine, 0);                 /* and what this run has said meanwhile */
   }
   again = !ok && !full;                                /* one that is full is not tried again */
-  if (poured != before) LOG("[log] to \\%S: %u kB in %u ms%s", stick, (poured - before) / 1024, GetTickCount() - t, ok ? "" : ", then it was full or gone");
+  if (poured != before) LOG("[log] to \\%S: %u kB in %u ms%s", stick, (poured - before) / 1024, GetTickCount() - t, ok ? "" : phone_plugged() ? ", then something was plugged in" : ", then it was full or gone");
 }
 
 static DWORD stick_thread(void *unused)
@@ -188,6 +191,7 @@ static DWORD stick_thread(void *unused)
   touch_stack(4);
   for (;;) {
     Sleep(10000);
+    if (phone_plugged()) continue;
     HANDLE h = FindFirstFileW(L"\\UH*", &r);
     if (h == INVALID_HANDLE_VALUE) continue;
     do if (r.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) logs_to_stick(r.cFileName); while (FindNextFileW(h, &r));
