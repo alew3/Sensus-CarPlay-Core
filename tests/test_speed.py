@@ -34,7 +34,7 @@ def check(what, ok, detail=""):
 for name, g in got.items():
     if g["came"]:
         check("%s: every picture that comes is decoded and drawn, once" % name, abs(g["decoded"] - g["came"]) < 3 and abs(g["drawn"] - g["came"]) < 3, "   %(came)d came, %(decoded)d decoded, %(drawn)d drawn" % g)
-        check("%s: drawn as soon as it is decoded" % name, g["latest"] < 1, "   at most %.1f ms later" % g["latest"])
+        check("%s: drawn as soon as it is decoded, or 15 ms after the one before it" % name, g["latest"] < 3, "   at most %.1f ms later" % g["latest"])
     else: check("%s: nothing is drawn" % name, not g["drawn"] and not g["gl"], "   %(drawn)d times" % g)
     per = g["came"] or g["seconds"]
     now[name + (", each picture" if g["came"] else ", each second")] = {k: round(g[k] / per, 1) for k in WHAT}

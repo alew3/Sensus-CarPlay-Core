@@ -18,7 +18,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 
 STORIES = ["show", "small", "menu", "jam", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again", "tile", "smalltile", "rival", "connecting", "wrongplaces", "show_new", "menu_new", "leave_new", "tile_new", "other_new", "connecting_new", "wrongplaces_new",
-           "map", "mapchip", "mapkeys", "mapslow", "mapother", "map_new", "mapdown", "maptries", "mapback", "mapwrong", "mapdeaf", "maptaken", "share", "shareknown", "shareother", "sharedown", "sharetwice", "early4", "direct", "directother", "directfew", "directstart", "sorting", "reverse", "reverse_call", "reverse_dark", "reverse_short", "reverse_end", "reverse_new", "lateword", "replug", "sametime", "lateend", "twice", "twice_word", "queuelock"]
+           "map", "mapchip", "mapkeys", "mapslow", "mapother", "map_new", "mapdown", "maptries", "mapback", "mapwrong", "mapdeaf", "maptaken", "share", "shareknown", "shareother", "sharedown", "sharetwice", "early4", "direct", "directother", "directfew", "directstart", "sorting", "reverse", "reverse_call", "reverse_dark", "reverse_short", "reverse_end", "reverse_new", "lateword", "replug", "sametime", "lateend", "twice", "twice_word", "queuelock", "pairs", "pairsfew", "pairsfull", "pairsshut"]
 STORIES += [s + "_30" for s in ("plane", "small", "menu", "jam", "playerless", "lateend", "silent", "nothing", "gone", "stale", "other", "wrongplaces", "closed", "refused", "back", "busy", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again",
                                 "rival", "connecting", "nextphone", "away", "strange", "handed", "nolist", "toolate", "slow", "race", "race2", "covered", "coveredlong", "camerastream", "camerarace", "cameratwice", "camerafirst", "reverse", "reverse_call", "reverse_short", "reverse_end", "reverse_late", "reverse_twice", "reverse_left", "reverse_cross", "reverse_pending", "owner2", "reverse_gap", "reverse_jam", "reverse_popup", "camerahomesees", "camerahome", "camerahomeback", "camerahomecall", "camerahomeend", "camerahomeother", "camerahomeunplug", "saysno", "notjoined", "nokey", "opening", "twice", "notmade", "queuelock",
                                 "rejoin", "rejoinpause", "rejoinsilent", "rejoinmutekept", "rejoinagain", "rejoinagain2", "rejoinagain3", "rejoinagain4", "rejoinagain5", "rejoinagain6", "rejoinagain7", "rejoincall", "rejoinlost", "rejoinself", "rejoinpulled", "rejoinend", "rejoinyank", "rejoinlate", "rejoinjam", "rejointired", "rejoinmark", "rejoinmend", "rejoinmend2", "stillfull", "notfull", "beginjam", "beginlost", "crossed", "rejoincamera", "rejoinpending", "rejoincovered", "rejoinring", "rejoinonce", "rejoinoff", "rejoinother", "otherphone", "rejoinendjam",
@@ -247,6 +247,11 @@ class Decoder:
     use, open_ = "", 0
 
 
+class Qt:
+    """how long it takes from update() until the page is drawn: nothing at all here, 5 ms in a car, and no more than once for each time that the display is renewed. asleep: it draws nothing"""
+    waits, due, last, asleep, at = 0, 0, 0, False, []
+
+
 def arg(i): return uc.reg_read(R[i]) if i < 4 else u32(uc.reg_read(UC_ARM_REG_SP) + 4 * (i - 4))
 
 
@@ -432,7 +437,7 @@ def on_call(_uc, at, _size, _):
             p = dec.ports[u32(a + 8)]
             if n == "omx.get": w32(a, *p)
             else:
-                if u32(a + 8) == 1 and u32(a + 16) > 6 and STORY in ("share", "shareknown", "directfew"): r = 0x80001005
+                if u32(a + 8) == 1 and u32(a + 16) > (dec.ports[1][5] + 3 if STORY == "pairsfew" else 6) and STORY in ("share", "shareknown", "directfew", "pairsfew"): r = 0x80001005
                 else: p[:] = struct.unpack("<24I", uc.mem_read(a, 96))
                 if p[2]: p[6] = p[14] * p[15] * 3 // 2
         elif what == 0x7F004000:
@@ -440,12 +445,13 @@ def on_call(_uc, at, _size, _):
             if STORY == "sorting": r = 0x80001019
             elif n == "omx.get": w32(a + 12, 1)
             else: dec.sorts = u32(a + 12)
+    elif n == "omx.allocate" and STORY == "pairsfull" and arg(2) == 1 and len(dec.buffers[1]) == dec.ports[1][5] + 3: r = 0x80001000
     elif n == "omx.allocate":
         b = alloc(0x4C); w32(b, 0x4C, 0, alloc(arg(4)), arg(4)); w32(arg(1), b); dec.buffers[arg(2)].append(b)
         if sum(len(x) for x in dec.buffers.values()) == dec.ports[0][4] + dec.ports[1][4]: omx_state(dec, 2)
     elif n == "omx.free": assert dec.state == 1; b = arg(2); assert u32(b + 8) not in Share.images.values(), "a buffer goes while the graphics have it"; dec.buffers[arg(1)].remove(b); [spare.setdefault(sizes.pop(x), []).append(x) for x in (u32(b + 8), b)]
     elif n == "omx.fill":
-        assert arg(1) not in dec.free_out; dec.free_out.append(arg(1))
+        assert arg(1) not in dec.free_out and arg(1) in dec.buffers[1]; dec.free_out.append(arg(1))
         if u32(arg(1) + 8) in Share.seen[-2:]: Share.failed.append(u32(arg(1) + 8))
     elif n == "omx.empty": b = arg(1); assert dec.state == 3; dec.inputs.append((bytes(uc.mem_read(u32(b + 8), u32(b + 0x10))), b)); assert u32(b + 0x40) == 0x10
     # Qt
@@ -546,6 +552,7 @@ class Car:
     UNIT, OURS = (748, 480, 134, 86, 8, 60), (748, 856, 134, 153, 8, RATE)
     mem, lives, written, says, asked_menu, asked_phone, fingers, sent, lost = bytearray(HIGH), True, [], [], [], [], [], [], 0
     whole = False                                                            # a whole picture is sent next
+    at_once = 1                                                              # so many pictures are sent together, as an adapter in the iPhone's place does. No fewer in a second
     signalled, woken, locked, waits, todo, busy, slow = False, False, False, False, [], 0, 0
     answers, plays, phone_sends, stream, size, touches = True, True, True, False, None, []
     interface, event_set, player, played = 0, False, "none", 0      # player: "waits" for the ring's event, "reads", "failed", "none"
@@ -747,7 +754,7 @@ class Car:
             units = (settings(*c.size) if whole else []) + [(b"\x25" if whole else b"\x21") + bytes([1 + (len(c.sent) * 7 + i) % 255 for i in range(200)]) * (n % 7 * 9 + 1 if n else 150) + b"\7" * (n % 4)]
             wait = c.write(struct.pack("<Q", 0), b"".join(struct.pack(">I", len(u)) + u for u in units))      # each with its length in front
             if not wait: c.sent.append(b"".join(b"\0\0\0\1" + u for u in units))
-            soon_done.append((now + (wait or 1000 / (c.get(c.TOLD + 0x10) or 60)), picture))
+            soon_done.append((now + (wait or (0 if c.at_once > 1 and len(c.sent) % c.at_once else c.at_once * 1000 / (c.get(c.TOLD + 0x10) or 60))), picture))
         soon_done.append((now + 200, picture))
 
     def stop():
@@ -1117,11 +1124,12 @@ def advance(ms):
         for i, t in list(timers.items()):
             if t[1] <= now: t[1] = now + t[0]; w32(SCRATCH + 128, i); call(u32(u32(t[2]) + 24), t[2], SCRATCH + 128)
         while came: came -= 1; emit("came()")
-        if updates: updates = 0; emit("afterRendering()"); emit("frameSwapped()")
+        if updates and Qt.waits: updates, Qt.due = 0, Qt.due or max(now + Qt.waits, Qt.last + 1000 / 60)
+        if Qt.due and now >= Qt.due or updates: updates, Qt.due, Qt.last = 0, 0, now; Qt.at.append(now); Qt.asleep or (emit("afterRendering()"), emit("frameSwapped()"))
         if ran and any(t.wake <= now or (t.on and t.on()) for t in threads) or born or pending: continue
         if now >= end: return
         soon = [end] + [t.wake for t in threads if t.wake > now] + [t[1] for t in timers.values() if t[1] > now] + [x[0] for x in soon_done]
-        soon += [Decoder.ready] * (Decoder.ready > now)
+        soon += [Decoder.ready] * (Decoder.ready > now) + [Qt.due] * (Qt.due > now)
         now = max(now + .01, min(soon))
 
 
@@ -2142,7 +2150,7 @@ def direct():
     put(HOME + "data\\share-good"); connected(); live(); advance(5000); seen = lambda: Share.seen[-1] < Share.AT
     check("shared memory is known to be good: after it come the decoder's own buffers, once one was read as it should be", drawn["shared"] and seen() and "read as they should be, used from now on" in the_log() and "direct-good" in os.listdir(real(HOME + "data")), re.findall(r".*\[shared\].*", the_log()))
     w, n, t = work["written"], len(Decoder.given), drawn["n"]; late.clear(); advance(4000); w, n = (work["written"] - w) / (len(Decoder.given) - n), len(Decoder.given) - n
-    check("nothing is copied any more, and every picture is drawn at once", w < 60000 and n > 230 and drawn["n"] - t > 230 and max(late) < 1, (w, n, drawn["n"] - t, max(late)))
+    check("nothing is copied any more, and every picture is drawn at once, or 15 ms after the one before it", w < 60000 and n > 230 and drawn["n"] - t > 230 and max(late) < 3, (w, n, drawn["n"] - t, max(late)))
     ages = [int(x) for x in re.findall(r"a picture is decoded (\d+) ms after it came", the_log())]
     check("the decoder keeps no picture back until the next one comes", "as they are decoded: 0, it was 1" in the_log() and ages and max(ages) < 10, ages)
     check("each picture is whole; the decoder never gets a buffer that is on the screen or was until just now", good_rows() and not Share.failed, Share.failed[:5])
@@ -2165,6 +2173,51 @@ def directother():
 def directfew():
     put(HOME + "data\\share-good"); connected(); live(); advance(6000)
     check("a decoder that gives no more buffers: shared memory stays", drawn["shared"] and min(Share.seen) >= Share.AT and "no more than 6 buffers can be had" in the_log() and drawn["n"] > 300, re.findall(r".*\[(?:shared|video)\].*", the_log())[:9])
+
+
+def as_in_a_car():
+    """the graphics use the decoder's own buffers, a picture takes 4 ms to be decoded, and the page is drawn 5 ms after it was asked for"""
+    put(HOME + "data\\share-good"); connected(); live(); advance(5000); Qt.waits, Decoder.delay = 5, 4; advance(500); check("the decoder's own buffers are on the screen", Share.seen[-1] < Share.AT, Share.seen[-3:])
+
+
+def watched(ms=3000):
+    """how many pictures came and were drawn; by how much each is newer than the one before it, and how long after it it was drawn"""
+    advance(300); number = {bytes((7 * i + k) % 251 for i in range(748)): k for k in range(251)}; sent, n = len(Car.sent), drawn["n"]; rows.clear(); Qt.at.clear(); advance(ms)
+    a = [number[r] for r in rows]; return len(Car.sent) - sent, drawn["n"] - n, sorted((y - x) % 251 for x, y in zip(a, a[1:])), min(y - x for x, y in zip(Qt.at, Qt.at[1:]))
+
+
+def pairs():
+    """an adapter in the iPhone's place sends its pictures in pairs. In a car 59 came in a second and 29 were drawn: the second one took the place of the first, which was still waiting for the page"""
+    as_in_a_car(); came_, n, steps, gap = watched(); check("evenly sent: each is drawn, and as soon as ever", n > 175 and {*steps} == {1} and came_ - n < 4, (came_, n, steps[-5:], gap))
+    ages = lambda: [int(x) for x in re.findall(r"and drawn after \d+ ms \(at most (\d+)\)", the_log())]; check("none is drawn later than it was: 4 ms in the decoder and 5 until the page is drawn", ages()[-1] < 13, ages())
+    Car.at_once = 2; came_, n, steps, gap = watched(); check("two at once, 30 times a second: all 60 are drawn, in their order", n > 175 and {*steps} == {1} and came_ - n < 4, (came_, n, steps[-5:], gap))
+    check("each when the display is renewed for the one before it, and not sooner", gap > 14, gap)
+    Car.at_once = 3; came_, n, steps, gap = watched(); check("three at once: all of them too", n > 170 and {*steps} == {1}, (came_, n, steps[-5:], gap))
+    Car.at_once = 8; came_, n, steps, gap = watched(4000); check("eight at once: it does not run after them, the oldest are left out", came_ > 220 and 90 < n < 180 and max(steps) < 8, (came_, n, steps[-9:], gap))
+    advance(4000); check("so that none is older than it takes to draw two others", max(ages()[-2:]) < 80, ages())
+    Car.at_once = 2; Qt.asleep = True; given = len(Decoder.given); advance(2000); check("the page is not drawn for a while: the decoder goes on", len(Decoder.given) - given > 110, len(Decoder.given) - given)
+    Qt.asleep = False; came_, n, steps, gap = watched(); check("and then each is drawn as before", n > 175 and {*steps} == {1}, (came_, n, steps[-5:], gap))
+    check("each picture is whole, and the decoder never gets a buffer that is on the screen or was until just now", good_rows() and not Share.failed, Share.failed[:5])
+
+
+def pairsfew():
+    """a decoder that gives three more buffers, but not the two for pictures that wait"""
+    as_in_a_car(); check("it is asked for less", Decoder.ports[1][4] == Decoder.ports[1][5] + 3, Decoder.ports[1][:7])
+    Car.at_once = 2; came_, n, steps, gap = watched(); check("the pictures are drawn as ever: of two at once the second one", 85 < n < 100 and {*steps} == {2}, (came_, n, steps[-5:]))
+
+
+def pairsfull():
+    """a decoder that takes the number of buffers, but has no memory for the last ones"""
+    as_in_a_car(); check("it is opened once more with less, and not as slow as without its own buffers", Decoder.ports[1][4] == Decoder.ports[1][5] + 3 and the_log().count("[video] the decoder runs") >= 1, (Decoder.ports[1][:7], re.findall(r".*\[video\].*", the_log())[-12:]))
+    came_, n, steps, gap = watched(); check("60 a second", n > 175 and {*steps} == {1}, (came_, n, steps[-5:]))
+
+
+def pairsshut():
+    """the app is closed while pictures wait for their turn, at many moments, and opened again"""
+    as_in_a_car(); Car.at_once = 3
+    for i in range(12):
+        n = Decoder.freed; advance(301 + 5 * i); place(2); assert until(lambda: Decoder.freed == n + 1, 3000), (i, Decoder.freed); advance(100); place(4); assert until(lambda: props["live"] == 2, 9000), (i, props)
+    advance(3000); came_, n, steps, gap = watched(); check("no buffer was given to a decoder that was gone, and all pictures are drawn as before", n > 170 and {*steps} == {1} and good_rows() and not Share.failed, (came_, n, steps[-5:]))
 
 
 def directstart():
@@ -2523,5 +2576,5 @@ broken = [hex(a) for a, n in sizes.items() if bytes(uc.mem_read(a + n, 16)) != b
 check("no write behind a block of memory", not broken, broken)
 errors = [x for x in the_log().splitlines() if "ERROR" in x or " there is no " in x]
 if VERBOSE: print(the_log())
-check("no errors in the log but those expected", STORY in ("drawncut", "drawnturn", "drawnpile", "drawnfails", "mapslow", "mapwrong", "mapdeaf", "mapother", "mapdown", "maptries", "sharedown", "sharetwice", "directstart", "broken", "silent", "busy", "nothing", "gone", "stale", "other", "wrongplaces", "closed", "refused", "race", "race2", "toolate", "slow", "strange", "nolist", "notjoined", "nokey", "camerafirst", "covered", "notmade", "reverse_late", "rejoinpending", "rejoinsilent", "rejoinmutekept", "rejoinendjam", "rejoinlost", "rejointired", "rejoinmend", "rejoinmend2", "reverse_jam", "rejoinjam", "beginjam", "beginlost", "crossed") or CASE == "map_new" or not errors, errors)
+check("no errors in the log but those expected", STORY in ("pairsfull", "drawncut", "drawnturn", "drawnpile", "drawnfails", "mapslow", "mapwrong", "mapdeaf", "mapother", "mapdown", "maptries", "sharedown", "sharetwice", "directstart", "broken", "silent", "busy", "nothing", "gone", "stale", "other", "wrongplaces", "closed", "refused", "race", "race2", "toolate", "slow", "strange", "nolist", "notjoined", "nokey", "camerafirst", "covered", "notmade", "reverse_late", "rejoinpending", "rejoinsilent", "rejoinmutekept", "rejoinendjam", "rejoinlost", "rejointired", "rejoinmend", "rejoinmend2", "reverse_jam", "rejoinjam", "beginjam", "beginlost", "crossed") or CASE == "map_new" or not errors, errors)
 sys.exit(1 if fails else 0)
