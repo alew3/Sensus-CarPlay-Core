@@ -232,6 +232,11 @@ is neither the newest picture, nor the one on the screen, nor the one before tha
 If anything of this fails, it stays with shared memory (`data\direct-good`, `direct-bad`, and two bad ends as above). In a car it was right at the
 first try (0.3.5).
 
+**Pictures that come together.** In a car with an adapter in the iPhone's place 55 to 59 pictures came in a second and 29 or 30 were drawn, 33 ms apart, though drawing one took 2 ms. They came
+in pairs. A picture waits 5 to 7 ms until Qt draws the page, and in that time the second one took the place of the first. So now each picture has the display for 15 ms, and up to two
+wait for their turn in the decoder's own buffers, for which it is asked for two more. If a third one comes, the oldest is left out. A decoder that does not give so many is used as before.
+`[delay]` in the log says how many waited, how many were left out, and how many were still replaced before the page took them. This is new, and has been tried in the emulator only.
+
 **Nothing kept back.** By itself the unit's decoder sorts pictures, and so gives each one out only when the next has come: in a car 17 ms and one more
 picture's time after it came, and after a pause up to a second. The iPhone's pictures come in the order in which they are shown, so the decoder is told not to
 sort (`OMX.RENESAS.INDEX.PARAM.VIDEO.REORDER`, 7F004000, read out of its `libomxr_mc_vdcmn.dll`). In a car (0.3.6) a picture was then decoded 11 to 15 ms after it came, not 35 to 57, and on the screen after 17 to 24.
@@ -462,7 +467,7 @@ For another version, these have to be found again, and a row with its checksum a
 * **The size after an update.** When the app was updated in the running car, the iPhone stayed at 748 × 480, even after it was connected again
   and although 748 × 856 was in the memory. A restart of the head unit without the iPhone helps: open the app, then connect the iPhone.
   This fits the list above: the app wrote to the newest entry, and the iPhone was told the first. `told_32()` writes to the first now. Not tried in a car yet.
-* **Drawn pictures.** Why only about 30 a second were drawn, although more were decoded.
+* **Drawn pictures.** Why only about 30 a second were drawn, although more were decoded. In one car it was that they came in pairs, see [Shared memory](#shared-memory). Whether all of them are drawn now has to be seen in a car.
 * **Touches in the tile.** Passing them on works: the picture's place is then the tile's, moved up by the rows that are not shown. But the head
   unit gets the same swipes and turns the pages of its home screen with them, so both move (tried in a car). A way to keep the swipes from the
   head unit is not known. Taps alone could be passed on, with a button for full view: `screen_hole` leaves a place for one.
