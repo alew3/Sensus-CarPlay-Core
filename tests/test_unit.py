@@ -1307,7 +1307,7 @@ def connected(first_size=True):
 def live(where=(10, 56, 748, 856)):
     drawn.pop("at", None); press(2, 1); advance(250)
     check("the page says that it asks", props["live"] == 1, props)
-    check("the picture comes, in its place", until(lambda: "at" in drawn, 5000) and drawn["at"] == place_of(*where) and now_is("live", "pictureHeight") == (2, where[3]), (drawn, props))
+    check("the picture comes, in its place", until(lambda: "at" in drawn and now_is("live") == (2,), 5000) and drawn["at"] == place_of(*where) and now_is("live", "pictureHeight") == (2, where[3]), (drawn, props))
 
 
 def end_it(): timers.clear(); threads.append(gui); gui.wake, gui.then = now, lambda: 0; advance(3000)
