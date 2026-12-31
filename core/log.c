@@ -6,7 +6,7 @@
 
 #define ROOM (512 * 1024u)
 #define FILE_MOST (6u * 1024 * 1024)                   /* then only what matters, and nothing after twice that */
-#define RUNS 3
+#define RUNS 9
 const core_app *core;
 static wchar_t g_out[300];
 static lock lk;

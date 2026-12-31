@@ -121,7 +121,7 @@ void dim_way(int chip);                                /* what decodes it. 0: th
 /* ---- touches ---- */
 void carplay_press(void);                              /* a finger has come down on the picture in full view; where, the core finds out itself */
 
-/* ---- the log: <data>out\view-NNNN.log, of the last three runs. %d %u %x %s %c, and %S for 16-bit text ---- */
+/* ---- the log: <data>out\view-NNNN.log, of the last ten runs. %d %u %x %s %c, and %S for 16-bit text ---- */
 enum { LOG_ERROR, LOG_INFO, LOG_DETAIL };
 void log_line(int level, const char *f, ...);          /* from any thread, never waits for the disk. Nothing private belongs into it */
 void log_sync(void);                                   /* waits until all of it is on the disk, a second at most: before a step that may end badly */
