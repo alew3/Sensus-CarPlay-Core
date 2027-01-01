@@ -23,6 +23,7 @@ STORIES += [s + unit for s in ("freedgone", "pinch", "pinchpulled", "pinchuntied
 STORIES += ["secondword"]
 STORIES += ["burst"]
 STORIES += ["unasked", "unaskedfirst", "unaskedquick", "unaskedtile", "unaskedopen", "unaskedlate", "unaskedbusy", "unaskedleft", "unaskedagain", "unaskedthere", "unaskedaway", "unaskedown", "unaskedshut", "unaskedshutold", "unaskedshutown", "unaskedloan", "unaskedmore", "unaskedend", "waitsasked", "waitsleft"]
+STORIES += ["mapburst", "mapburst_new", "mapcamera", "mapcamera_new", "mapcamera_30"]
 STORIES += ["freed", "freed_30", "fewslots"]
 STORIES += [s + "_30" for s in ("older", "map", "maplook", "maplooklive", "mapthreads", "mapother", "mapdown", "maptries", "mapflaps", "mapback", "mapwrong", "mapdeaf", "mapended", "mapbroken", "mapslow", "maptaken", "mapover", "mapforced", "mapnospare", "mapneeds", "mapneedsdrawn", "mapdriver", "plane", "small", "menu", "jam", "playerless", "lateend", "silent", "nothing", "gone", "stale", "other", "wrongplaces", "closed", "refused", "back", "busy", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again",
                                 "rival", "connecting", "swapped", "secondchance", "nextphone", "away", "strange", "handed", "nolist", "toolate", "slow", "race", "race2", "covered", "coveredlong", "camerareplug", "camerareplugsoon", "camerareplugafter", "camerareplughome", "camerareplugend", "camerareplugcall", "camerareplugmoment", "camerastream", "camerarace", "cameratwice", "camerafirst", "reverse", "reverse_call", "reverse_short", "reverse_end", "reverse_late", "reverse_twice", "reverse_left", "reverse_cross", "reverse_pending", "owner2", "reverse_gap", "reverse_jam", "reverse_popup", "camerahomesees", "camerahome", "camerahomeback", "camerahomecall", "camerahomeend", "camerahomeother", "camerahomeunplug", "saysno", "notjoined", "nokey", "opening", "twice", "notmade", "queuelock",
@@ -758,6 +759,7 @@ class Car:
     once_more_after = None                                                    # an iPhone's word that the car has the screen comes once more, so long after it was asked: seen once in a car, within 44 ms
     sent_at = 0                                                               # when the last picture was put into the ring
     burst = 0                                                                 # so many pictures come, all of them whole, and then nothing more: see by_adapter()
+    begins = 200                                                              # its first picture comes so long after the stream has begun: about 1 s in the logs of a car, by cable and with an adapter
     kept, heavy = 0, 1                                                        # an adapter has kept so many pictures, and sends them at once as its stream begins; how much larger than usual they are
     taken, between = 0, []                                                    # between: what the car does just before the app writes its word back
     def car_takes(owner):
@@ -795,7 +797,7 @@ class Car:
             wait = c.write(struct.pack("<Q", 0), b"".join(struct.pack(">I", len(u)) + u for u in units))      # each with its length in front
             if not wait: c.sent_at = now; c.sent.append(b"".join(b"\0\0\0\1" + u for u in units))
             soon_done.append((now + (wait or (2 if c.burst else 1.8 if n < c.kept else 1000 / (c.get(c.TOLD + 0x10) or 60))), picture))
-        soon_done.append((now + 200, picture))
+        soon_done.append((now + c.begins, picture))
 
     def stop():
         c = Car
@@ -2537,6 +2539,18 @@ def mapkeys():
     check("an iPhone with the older kind of key", props["dim"] == 5 and look_at(19) < 4, (props, look_at(19)))
 
 
+def mapcamera():
+    """from the log of a car: after the camera all pictures of a second come at once, and the decoder needs up to 0.2 s for the first ones"""
+    def jam(yes):
+        if OLD: Plane.deaf = yes; yes or Plane.show()
+        else: Decoder.delay = 390 * yes
+    map_on(30); advance(1200); live(); check("the map is there", until(lambda: props["dim"] == 5, 3000), props); advance(4000)
+    for wait in (2700, 6000):
+        n = the_log().count("[ring] settings in"); Car.menu(0); advance(wait); Car.menu(3)
+        back = until(lambda: the_log().count("[ring] settings in") > n, 6000); jam(True); advance(390); jam(False); advance(2000)
+        check("the camera for %d ms, and its end with a jam: the map stays" % wait, back and "falls behind" not in the_log() and now_is("dim", "live") == (5, 2), (back, props, the_log()[-500:]))
+
+
 def mapslow():
     def slowly(yes):
         if OLD: Plane.deaf = yes; yes or Plane.show()        # what has come waits for the decoder
@@ -2931,6 +2945,25 @@ def unaskedloan():
         for first, wait, last in ((0, 3000, 3), (0, 3000, 6), (1, 2500, 3), (4, 2500, 6), (0, 250, 3), (2, 2500, 6)):
             Car.menu(first); advance(wait); Car.menu(last); name = "%d, then %d, and it takes the screen again after %d ms" % (first, last, after); advance(3500)
             is_quiet(name); check(name + ": the picture is there", props["live"] == 2 and Car.stream and tap(), (who_has(), Car.says[-4:])); Car.menu(Car.OTHER); advance(1500)
+
+
+def both_there(): return now_is("dim", "live") == (5, 2) and Dim.on_ours()
+def map_by_adapter():
+    """an adapter that passes the map on, shown in full view with the map on the driver display"""
+    map_on(30); advance(1200); live(); check("the map is there", until(lambda: props["dim"] == 5, 3000), props); advance(2000)
+    Dim.alive = False; pulled(); Dim.server(); advance(200); Dim.connect(); Car.unasked(); page_asks(); comes("an adapter")
+    check("with the map", until(both_there, 6000), props); advance(4000); Car.insists = 520
+def stays(name):
+    advance(2500); is_quiet(name); check(name + ": the picture is there again, and none is lost", props["live"] == 2 and Car.stream and Car.lost == 0 and "a picture is lost" not in the_log(), (props, Car.lost))
+    check(name + ": the map stays", both_there() and "falls behind" not in the_log(), (props, the_log()[-500:]))
+
+
+def mapburst():
+    """an adapter lets go of the screen and takes it again, and sends all pictures that it has kept meanwhile at once, up to 61 in the log of a car. They wait for the decoder for a moment, which is not the map's fault"""
+    map_by_adapter(); Car.kept, Car.heavy = 61, 3
+    for takes, Car.begins, Decoder.delay in ((484, 200, 5), (1160, 1000, 10), (250, 2100, 10)):
+        lets_go(takes); advance(takes + Car.begins); stays("after %d ms, the first picture %d ms later, %d ms for each" % (takes, Car.begins, Decoder.delay)); advance(1500)
+    Car.begins = 1000; Car.menu(1); advance(2700); Car.menu(3); advance(2500); stays("after a call")
 
 
 def unaskedmore():

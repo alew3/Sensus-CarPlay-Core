@@ -7,6 +7,7 @@
  * the app ends, as the iPhone is connected with it; the next start finds it there. If the iPhone cannot connect with it three times, or the unit went
  * down twice right after it had connected, it is turned off by itself. Nothing of this runs before dim_map() is called. */
 #include "internal.h"
+#include "dipo.h"
 #include "h264.h"
 #include "inside.h"
 
@@ -237,12 +238,14 @@ static void step_aside(const char *why)
   if (!slow++) { LOGE("[map] the middle screen falls behind beside it (%s): not drawn any more", why); display_show(0); }
   else { LOGE("[map] and still does (%s): not decoded any more either", why); stop(); over = 1; }
 }
-/* at once: pictures of the middle screen wait for their decoder, which loses them, and with them the stream, when 24 do. Not in its first three
- * seconds, as they wait there until the decoder is open */
+/* at once: pictures of the middle screen wait for their decoder, which loses them, and with them the stream, when its places are full. Not in the first three
+ * seconds of a stream: they wait there until the decoder is open, and what was held up comes at once, when an adapter takes the screen again and after the
+ * camera or a call. In the logs of a car a stream's first picture came 1 s after its beginning, and some waited up to 0.6 s then; later than three seconds
+ * none waited for more than 0.07 s. The adapter there passed on no map yet: that the map stays with one has NOT been seen in a car */
 static void look_at_middle(u32 now)
 {
   static u32 live_since, full_since;
-  if (carplay_live != LIVE_YES) { live_since = full_since = 0; return; }
+  if (carplay_live != LIVE_YES || !dipo.stream) { live_since = full_since = 0; return; }
   if (!live_since) live_since = now | 1;
   if (!stream || slow > 1 || now - live_since < 3000 || carplay_waits() <= 10) { full_since = 0; return; }
   if (!full_since) full_since = now | 1;
