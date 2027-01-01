@@ -652,6 +652,7 @@ IN_RUN void show_picture(const picture_way *way, u32 n, u32 now)
     if (s.width != stream_is.width || s.height != stream_is.height || !carplay_w) {
       stream_is = s;
       LOG("[ring] the phone sends %dx%d, profile %d, level %d", s.width, s.height, s.profile, s.level);
+      if (!way->under) map_middle(s.width, s.height);
       way->start((s.width + way->block) & ~way->block, (s.height + way->block) & ~way->block, 0, 0, s.width, s.height);
       carplay_x = FULL_X + (FULL_W - s.width) / 2; carplay_y = FULL_Y + (FULL_H - s.height) / 2; carplay_h = s.height; carplay_w = s.width;
     }
